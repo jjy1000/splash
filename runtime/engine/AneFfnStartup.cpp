@@ -161,11 +161,6 @@ AneFfnStart decide(const AneFfnModel &model, const AneFfnSetting &setting, Reque
     return text.str();
   };
   const std::string layer = " ms per " + std::to_string(ops::AneFfn::kMaximumRows) + "-row FFN layer";
-  const auto share = [&](uint32_t aneUnits) {
-    std::ostringstream text;
-    text << std::fixed << std::setprecision(2) << static_cast<double>(aneUnits) / model.units;
-    return text.str();
-  };
   const auto fixed = [](double value) {
     std::ostringstream text;
     text << std::fixed << std::setprecision(1) << value;
@@ -236,17 +231,53 @@ AneFfnStart decide(const AneFfnModel &model, const AneFfnSetting &setting, Reque
     }
 
     const ane_ffn::Timings timings = model.time();
-    const std::optional<uint32_t> fitted =
-        ane_ffn::choose(ane_ffn::fit(timings.low, timings.high), timings.gpuAlone, model.units, maxAneUnits);
-    if (!fitted)
+    const auto choice = [&](const ane_ffn::Model &fitted) {
+      return ane_ffn::choose(fitted, timings.gpuAlone, model.units, maxAneUnits);
+    };
+    const ane_ffn::Model fitted = ane_ffn::fit(timings.low, timings.high);
+    const std::optional<uint32_t> first = choice(fitted);
+    if (!first)
       return noGain("no Neural Engine split beats its " + fixed(timings.gpuAlone) + layer +
                     " by enough (calibrated in " + seconds() + ")");
-    // The fit's units, or a neighbour's that their timings show faster.
-    const uint32_t chosen = ane_ffn::refine(
-        *fitted, maxAneUnits, [&](uint32_t aneUnits) { return model.timeSplit(aneUnits, timings.gpuAlone); });
-    AneFfnPrepared prepared = model.prepare(chosen, true, ops::AneFfn::Mode::Single);
+    const auto timedSplit = [&](uint32_t aneUnits) {
+      AneFfnPrepared split = model.prepare(aneUnits, true, ops::AneFfn::Mode::Single);
+      if (split.chunks.functions.empty()) throw std::logic_error("the split's chunks were not timed");
+      return split;
+    };
+    AneFfnPrepared prepared = timedSplit(*first);
+    uint32_t chosen = *first;
+    // The chosen split's full chunk, timed nearest T's least, fits u again
+    // (ane_ffn::refit); the units that model chooses serve where their split
+    // is prepared and takes no chunk longer (ane_ffn::slowerNowhere), else
+    // the first ones, whose split prepared: a refitted split that cannot be
+    // prepared or timed, on a backend that serves and in a start that goes
+    // on, says nothing against them. It ended the start with the GPU alone,
+    // nothing remembered, so that every start calibrated again and ended so.
+    const std::optional<uint32_t> refitted = choice(
+        ane_ffn::refit(fitted, static_cast<double>(*first) / model.units, prepared.chunks.functions.front().split));
+    if (refitted && *refitted != *first) {
+      const ane_ffn::ChunkTimings firstChunks = std::move(prepared.chunks);
+      prepared.split.reset();
+      std::optional<AneFfnPrepared> candidate;
+      try {
+        candidate = timedSplit(*refitted);
+      } catch (const ane::Interrupted &) {
+        throw;
+      } catch (const std::exception &error) {
+        if ((cancelled && cancelled()) || !model.healthy()) throw;
+        logLine("The Neural Engine FFN split's refitted share was not prepared (", error.what(),
+                "); its first share serves.");
+      }
+      if (candidate && ane_ffn::slowerNowhere(candidate->chunks, firstChunks)) {
+        prepared = std::move(*candidate);
+        chosen = *refitted;
+      } else {
+        candidate.reset();
+        prepared = model.prepare(*first, false, ops::AneFfn::Mode::Single);
+        prepared.chunks = firstChunks;
+      }
+    }
     const ane_ffn::ChunkTimings &chunks = prepared.chunks;
-    if (chunks.functions.empty()) throw std::logic_error("the split's chunks were not timed");
     const std::string timed =
         fixed(chunks.functions.front().split) + layer + " against " + fixed(chunks.gpu[1].milliseconds);
     const std::optional<uint32_t> minimumRows = ane_ffn::minimumRows(chunks);
@@ -255,8 +286,7 @@ AneFfnStart decide(const AneFfnModel &model, const AneFfnSetting &setting, Reque
                     seconds() + ")");
     const ane_ffn::Calibration made{chosen, *minimumRows, chunks.gpu};
     take(prepared, made);
-    const std::string refined = chosen == *fitted ? "" : ", refined from the fit's share " + share(*fitted);
-    AneFfnStart start = serve(std::move(prepared), chosen, *minimumRows, ": " + timed + " on the GPU alone" + refined,
+    AneFfnStart start = serve(std::move(prepared), chosen, *minimumRows, ": " + timed + " on the GPU alone",
                               "calibrated");
     model.remember(maxAneUnits, made);
     return start;
