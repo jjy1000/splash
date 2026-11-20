@@ -14,7 +14,7 @@ struct LaunchOptions: View {
         let family = state.family(of: state.selection)
         GroupedSection {
             ForEach(Self.options(.main, for: family)) { OptionRow(option: $0, family: family) }
-            DisclosureRow(title: "Advanced", open: $advanced)
+            DisclosureRow(title: L("Advanced"), open: $advanced)
                 .background(ViewAnchor { row.view = $0 })
                 .onChange(of: advanced) { if advanced { row.scrollToTop() } }
             if advanced {
@@ -23,7 +23,7 @@ struct LaunchOptions: View {
                     if !options.isEmpty {
                         // A band across the card, as a list groups its rows, so that each part
                         // reads as one.
-                        Text(section.rawValue)
+                        Text(L(section.rawValue))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -36,7 +36,7 @@ struct LaunchOptions: View {
             }
         } header: {
             HStack(alignment: .firstTextBaseline) {
-                SectionTitle(text: LaunchOption.Section.main.rawValue)
+                SectionTitle(text: L(LaunchOption.Section.main.rawValue))
                 Spacer()
                 // For the options the card shows. Laid out while hidden, so that the header keeps
                 // its height: the button is taller than the title, and as it came and went the card
@@ -85,7 +85,7 @@ private struct OptionLabel: View {
     var body: some View {
         let visible = hovered || shown || focused
         HStack(spacing: 4) {
-            Text(title)
+            Text(L(title))
             Button { shown.toggle() } label: {
                 Image(systemName: "info.circle").foregroundStyle(.secondary)
             }
@@ -95,11 +95,11 @@ private struct OptionLabel: View {
             .animation(Motion.quick, value: visible)
             // A dimmed option still says what it does, and what it needs to apply.
             .environment(\.isEnabled, true)
-            .accessibilityLabel("About \(title)")
+            .accessibilityLabel(L("About {0}", title))
             .popover(isPresented: $shown, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(help)
-                    if let needs { Text(needs).foregroundStyle(.secondary) }
+                    Text(L(help))
+                    if let needs { Text(L(needs)).foregroundStyle(.secondary) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(width: 280, alignment: .leading)
@@ -175,7 +175,7 @@ private struct OptionRow: View {
                 // As a row of the page comes and goes, a warning in place of another too: it faded
                 // in over the rows moving down to make room for it, and out under those moving up
                 // into its place.
-                Label(warning, systemImage: "exclamationmark.triangle.fill")
+                Label(L(warning), systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .symbolRenderingMode(.multicolor)
@@ -208,24 +208,24 @@ private struct ChoicePicker: View {
         let typed = value.flatMap { value in
             choices.contains { $0.value == value } ? nil : custom.map { PopupItem(id: value, title: $0.title(value)) }
         }
-        let items = [PopupItem(id: Self.none, title: standard, badge: "Default")]
-            + choices.map { PopupItem(id: $0.value, title: $0.title) }
+        let items = [PopupItem(id: Self.none, title: L(standard), badge: L("Default"))]
+            + choices.map { PopupItem(id: $0.value, title: L($0.title)) }
             + [typed].compactMap { $0 }
-            + (custom == nil ? [] : [PopupItem(id: Self.other, title: "Custom…", separated: true)])
+            + (custom == nil ? [] : [PopupItem(id: Self.other, title: L("Custom…"), separated: true)])
         OptionLabeled(title: title, help: help) {
             // Its row names it.
             PopupMenu(items: items, chosen: value ?? Self.none) { choice in
                 if choice == Self.other { typing = true } else { value = choice == Self.none ? nil : choice }
             } label: {
                 HStack(spacing: 5) {
-                    Text(items.first { $0.id == (value ?? Self.none) }?.title ?? standard)
+                    Text(items.first { $0.id == (value ?? Self.none) }?.title ?? L(standard))
                         .foregroundStyle(value.map(takes) == false ? .tertiary : .primary)
                     MenuChevron()
                 }
                 .optionField()
             }
-            .accessibilityLabel(title)
-            .accessibilityValue(items.first { $0.id == (value ?? Self.none) }?.title ?? standard)
+            .accessibilityLabel(L(title))
+            .accessibilityValue(items.first { $0.id == (value ?? Self.none) }?.title ?? L(standard))
         }
         .sheet(isPresented: $typing) {
             if let custom {
@@ -255,9 +255,9 @@ private struct TextRow: View {
         OptionLabeled(title: title, help: help) {
             Group {
                 if secure {
-                    SecureField(title, text: $text, prompt: Text(custom.prompt))
+                    SecureField(L(title), text: $text, prompt: Text(L(custom.prompt)))
                 } else {
-                    TextField(title, text: $text, prompt: Text(custom.prompt))
+                    TextField(L(title), text: $text, prompt: Text(L(custom.prompt)))
                 }
             }
             .labelsHidden()
@@ -305,7 +305,7 @@ private struct FolderRow: View {
         OptionLabeled(title: title, help: help) {
             HStack {
                 Spacer(minLength: 0)
-                Text(value.map { URL(filePath: $0).lastPathComponent } ?? "Default")
+                Text(value.map { URL(filePath: $0).lastPathComponent } ?? L("Default"))
                     .foregroundStyle(.secondary)
                     .truncationMode(.middle)
                     .layoutPriority(1)
@@ -343,14 +343,14 @@ private struct CustomValueSheet: View {
     var body: some View {
         Form {
             Section {
-                TextField(title, text: $text, prompt: Text(custom.prompt))
+                TextField(L(title), text: $text, prompt: Text(L(custom.prompt)))
                     .labelsHidden()
                     .focused($focused)
                     .onSubmit(done)
             } header: {
-                Text(title).font(.headline)
+                Text(L(title)).font(.headline)
             } footer: {
-                Text(message)
+                Text(L(message))
             }
         }
         .formStyle(.grouped)

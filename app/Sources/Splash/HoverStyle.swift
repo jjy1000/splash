@@ -144,15 +144,15 @@ struct DisclosureRow: View {
                     .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(open ? 90 : 0))
                     .accessibilityHidden(true)
-                Text(title)
+                Text(L(title))
                 if let detail {
-                    Text(detail).font(.callout).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                    Text(L(detail)).font(.callout).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
                 }
                 Spacer()
             }
         }
         .buttonStyle(.hoverRow)
         .hoverRowAligned()
-        .accessibilityValue(open ? "Expanded" : "Collapsed")
+        .accessibilityValue(open ? L("Expanded") : L("Collapsed"))
     }
 }

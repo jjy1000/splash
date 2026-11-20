@@ -61,14 +61,14 @@ private struct ServerSections: View {
                 GroupedSection {
                     if let problem = state.keyProblem {
                         NoticeRow(title: "Splash can’t use its API key",
-                                  message: "The Keychain says: \(problem) Allow Splash to use it, then try again.",
+                                  message: L("The Keychain says: {0} Allow Splash to use it, then try again.", problem),
                                   action: ("Try Again", state.retryKey))
                     }
                     if case .failed(let message) = state.server.phase, let model = state.server.model {
                         // What its failure says would help: a start that would fit, or, for files on
                         // this Mac Splash can't serve, the start without the projector or draft
                         // chosen for them, else taking them off the list.
-                        NoticeRow(title: "\(state.displayName(of: model)) ran into a problem", message: message,
+                        NoticeRow(title: L("{0} ran into a problem", state.displayName(of: model)), message: message,
                                   log: .server, dismiss: state.server.dismissFailure,
                                   action: state.server.remedy.map { remedy in (remedy.title, { state.retry(model, with: remedy) }) })
                     }
@@ -77,15 +77,15 @@ private struct ServerSections: View {
                         let name = state.displayName(of: failure.model)
                         switch state.installer.work {
                         case .download:
-                            NoticeRow(title: "\(name) couldn’t download", message: failure.message, log: .downloads,
+                            NoticeRow(title: L("{0} couldn’t download", name), message: failure.message, log: .downloads,
                                       dismiss: state.installer.dismissFailure,
                                       action: ("Download Again", { state.download(failure.model) }))
                         case .check:
-                            NoticeRow(title: "Splash couldn’t check \(name) for updates", message: failure.message,
+                            NoticeRow(title: L("Splash couldn’t check {0} for updates", name), message: failure.message,
                                       log: .downloads, dismiss: state.installer.dismissFailure,
                                       action: ("Check Again", { state.checkForUpdates(failure.model) }))
                         case .removal:
-                            NoticeRow(title: "Splash couldn’t delete \(name)", message: failure.message, log: .downloads,
+                            NoticeRow(title: L("Splash couldn’t delete {0}", name), message: failure.message, log: .downloads,
                                       dismiss: state.installer.dismissFailure)
                         }
                     }
@@ -116,7 +116,7 @@ private struct ServerSections: View {
                 if !available.isEmpty { SectionTitle(text: "Available to Download") }
             } footer: {
                 if suggestions.isEmpty, let minimum = state.catalog.minimumMemory {
-                    Text("The suggested models need a Mac with at least \(minimum) GB of memory; this one has \(Catalog.memory) GB.")
+                    Text(L("The suggested models need a Mac with at least {0} GB of memory; this one has {1} GB.", "\(minimum)", "\(Catalog.memory)"))
                 }
                 if first { otherModels }
             }
@@ -165,8 +165,8 @@ private struct ServerSections: View {
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowedContentTypes = [.folder] + (UTType(filenameExtension: "gguf").map { [$0] } ?? [])
-        panel.prompt = "Add"
-        panel.message = "Choose a GGUF file, or the folder of an MLX or GGUF model."
+        panel.prompt = L("Add")
+        panel.message = L("Choose a GGUF file, or the folder of an MLX or GGUF model.")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         state.addLocal(url)
     }
@@ -251,22 +251,22 @@ private struct ControlBar: View {
             let step = server.step.rawValue
             TimelineView(.periodic(from: server.stepSince, by: 1)) { context in
                 let seconds = Int(context.date.timeIntervalSince(server.stepSince))
-                Text(seconds < 3 ? "\(step)…" : "\(step) · \(seconds)s").monospacedDigit()
+                Text(seconds < 3 ? L("{0}…", L(step)) : L("{0} · {1}s", L(step), "\(seconds)")).monospacedDigit()
             }
-            .help(server.step.note ?? "")
+            .help(server.step.note.map { L($0) } ?? "")
         case .ready where !server.recovering:
             HStack(spacing: 4) {
-                Text(verbatim: "\(server.serving.rawValue) · Port \(server.settings.port)")
-                    .help(server.asleep ? "It freed its memory while idle and loads again with the next message." : "")
+                Text(L("{0} · Port {1}", L(server.serving.rawValue), "\(server.settings.port)"))
+                    .help(server.asleep ? L("It freed its memory while idle and loads again with the next message.") : "")
                 CopyButton(copy: state.copyAPIAddress)
                     .buttonStyle(.hover)
-                    .help("Copy API Address: \(state.apiAddress)")
+                    .help(L("Copy API Address: {0}", state.apiAddress))
                     .accessibilityLabel("Copy API Address")
             }
         case .failed where othersFailure:
             Text("Not running")
         default:
-            Text(state.serverStatus.phrase)
+            Text(L(state.serverStatus.phrase))
         }
     }
 
@@ -275,7 +275,7 @@ private struct ControlBar: View {
         switch server.phase {
         case .stopped, .failed:
             Button { if let model = state.selection { state.start(model) } } label: {
-                Text(failedPicked ? "Try Again" : "Start").frame(maxWidth: 240)
+                Text(failedPicked ? L("Try Again") : L("Start")).frame(maxWidth: 240)
             }
             .buttonStyle(.borderedProminent)
             .disabled(!(state.selection.map(state.canStart) ?? false))
@@ -287,7 +287,7 @@ private struct ControlBar: View {
             if let selection = state.selection, selection != server.model {
                 Button("Stop") { state.stop() }
                 Button { state.start(selection) } label: {
-                    Text("Switch to \(state.displayName(of: selection))").frame(maxWidth: 240)
+                    Text(L("Switch to {0}", state.displayName(of: selection))).frame(maxWidth: 240)
                 }
                     .buttonStyle(.borderedProminent)
                     .disabled(!state.canStart(selection))
@@ -314,7 +314,7 @@ private struct LateButton: View {
     @State private var armed = false
 
     var body: some View {
-        Button(title) { if armed { action() } }
+        Button(L(title)) { if armed { action() } }
             .task {
                 try? await Task.sleep(for: .milliseconds(500))
                 armed = true
@@ -349,13 +349,13 @@ private struct ActivityFigures: View {
         let latency = activity.firstToken.map(Format.latency)
         let memory = activity.memory.map { Format.parts(Format.memory($0)) }
         HStack(spacing: 0) {
-            Figure(value: activity.generation.map(Format.whole), unit: "tok/s", caption: "Answering",
-                   help: "Average since the model started")
-            Figure(value: activity.reading.map(Format.whole), unit: "tok/s", caption: "Reading prompts",
-                   help: "Average since the model started")
-            Figure(value: latency?.0, unit: latency?.1, caption: "To first token", help: "Median since the model started")
-            Figure(value: context.map(ContextLength.figure), caption: "Context limit", help: "The tokens a conversation can hold")
-            Figure(value: memory?.0, unit: memory?.1, caption: "Memory", help: "What the engine holds in memory now")
+            Figure(value: activity.generation.map(Format.whole), unit: "tok/s", caption: L("Answering"),
+                   help: L("Average since the model started"))
+            Figure(value: activity.reading.map(Format.whole), unit: "tok/s", caption: L("Reading prompts"),
+                   help: L("Average since the model started"))
+            Figure(value: latency?.0, unit: latency?.1, caption: L("To first token"), help: L("Median since the model started"))
+            Figure(value: context.map(ContextLength.figure), caption: L("Context limit"), help: L("The tokens a conversation can hold"))
+            Figure(value: memory?.0, unit: memory?.1, caption: L("Memory"), help: L("What the engine holds in memory now"))
         }
         .padding(.vertical, 6)
         .animation(Motion.settle, value: activity)
@@ -370,7 +370,7 @@ struct RequestLog: View {
     @State var open = false
 
     var body: some View {
-        DisclosureRow(title: "Requests", open: $open, detail: totals)
+        DisclosureRow(title: L("Requests"), open: $open, detail: totals)
         if open {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -399,9 +399,9 @@ struct RequestLog: View {
     static func totals(_ activity: Server.Activity, requests: [ServedRequest]) -> String? {
         guard activity.served > 0 || !requests.isEmpty else { return nil }
         let running = requests.count(where: \.running)
-        var parts = [activity.served.formatted(), "\(Format.count(activity.generated)) tokens out", "\(Format.count(activity.read)) in"]
-        if activity.cached > 0 { parts.append("\(Format.count(activity.cached)) cached") }
-        if running > 0 { parts.append("\(running) running") }
+        var parts = [activity.served.formatted(), L("{0} tokens out", Format.count(activity.generated)), L("{0} in", Format.count(activity.read))]
+        if activity.cached > 0 { parts.append(L("{0} cached", Format.count(activity.cached))) }
+        if running > 0 { parts.append(L("{0} running", "\(running)")) }
         return parts.joined(separator: " · ")
     }
 }
@@ -434,14 +434,14 @@ private struct RequestRow: View {
                 ProgressView().controlSize(.mini)
                 switch request.stage {
                 case .waiting(let why):
-                    Text(why)
-                    Text("\(input.formatted()) in").foregroundStyle(.secondary)
+                    Text(L(why))
+                    Text(L("{0} in", input.formatted())).foregroundStyle(.secondary)
                 case .reading(let read):
-                    Text("Reading \(Int(Double(read) / Double(max(input, 1)) * 100))%")
-                    Text("\(read.formatted()) of \(input.formatted()) in").foregroundStyle(.secondary)
+                    Text(L("Reading {0}%", "\(Int(Double(read) / Double(max(input, 1)) * 100))"))
+                    Text(L("{0} of {1} in", read.formatted(), input.formatted())).foregroundStyle(.secondary)
                 case .answering(let written):
                     Text(tokens(written))
-                    Text("Answering · \(input.formatted()) in").foregroundStyle(.secondary)
+                    Text(L("Answering · {0} in", input.formatted())).foregroundStyle(.secondary)
                 }
             }
         }
@@ -458,17 +458,17 @@ private struct RequestRow: View {
     }
 
     private static func facts(_ end: RequestEntry) -> String {
-        [end.rate.map { "\($0.formatted(.number.precision(.fractionLength(1)))) tok/s" },
-         end.firstToken.map { "first \(Format.seconds($0))" },
-         end.input.map { "\($0.formatted()) in" },
-         end.cached.flatMap { $0 > 0 ? "\($0.formatted()) cached" : nil }]
+        [end.rate.map { L("{0} tok/s", $0.formatted(.number.precision(.fractionLength(1)))) },
+         end.firstToken.map { L("first {0}", Format.seconds($0)) },
+         end.input.map { L("{0} in", $0.formatted()) },
+         end.cached.flatMap { $0 > 0 ? L("{0} cached", $0.formatted()) : nil }]
             .compactMap { $0 }.joined(separator: " · ")
     }
 }
 
 /// So many tokens, as a request's line says them.
 private func tokens(_ count: Int) -> String {
-    "\(count.formatted()) \(count == 1 ? "token" : "tokens")"
+    L("{0} token", count.formatted())
 }
 
 /// The coding agents to open on the model that runs, in the drawer's terminals, in the folder they
@@ -479,10 +479,10 @@ private struct AgentsPopup: View {
 
     var body: some View {
         let folder = state.agentFolder?.lastPathComponent
-        PopupMenu(header: folder.map { "Open in \($0)" } ?? "Open in a Terminal",
+        PopupMenu(header: folder.map { L("Open in {0}", $0) } ?? L("Open in a Terminal"),
                   items: Agent.allCases.map { PopupItem(id: $0.rawValue, title: folder == nil ? "\($0.title)…" : $0.title) }
-                      + [PopupItem(id: Self.folder, title: "Choose Folder…", separated: true),
-                         PopupItem(id: Self.copy, title: "Copy API Address", separated: true)],
+                      + [PopupItem(id: Self.folder, title: L("Choose Folder…"), separated: true),
+                         PopupItem(id: Self.copy, title: L("Copy API Address"), separated: true)],
                   chosen: nil, above: true) { choice in
             if let agent = Agent(rawValue: choice) {
                 state.open(agent)
@@ -509,7 +509,7 @@ struct SectionTitle: View {
     let text: String
 
     var body: some View {
-        Text(text).font(.headline).foregroundStyle(.primary).textCase(nil)
+        Text(L(text)).font(.headline).foregroundStyle(.primary).textCase(nil)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -536,19 +536,19 @@ private struct NoticeRow: View {
                 Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
-                Text(message)
+                Text(L(title)).font(.headline)
+                Text(L(message))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .lineLimit(3)
-                    .help(message)
+                    .help(L(message))
             }
             Spacer(minLength: 12)
             if let log {
                 Button("Show Log") { state.showLog(log) }
             }
-            if let action { Button(action.title, action: action.run) }
+            if let action { Button(L(action.title), action: action.run) }
             if let dismiss {
                 Button(action: dismiss) { Image(systemName: "xmark") }
                     .buttonStyle(.hover)
@@ -570,7 +570,7 @@ private struct DownloadRow: View {
             HStack {
                 let name = installer.model.map(state.displayName(of:)) ?? ""
                 // A check says so until it finds something to download.
-                Text(installer.work.phrase(name, downloading: installer.progress != nil))
+                Text(L(installer.work.phrase(name, downloading: installer.progress != nil)))
                     .font(.headline)
                 Spacer()
                 // A deletion is quick, and cut short it would leave files no one uses.
@@ -582,7 +582,7 @@ private struct DownloadRow: View {
                 ProgressView().progressViewStyle(.linear)
             }
             TimelineView(.periodic(from: .now, by: 1)) { _ in
-                Text(caption).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                Text(L(caption)).font(.callout).foregroundStyle(.secondary).monospacedDigit()
             }
         }
         .padding(.vertical, 4)
@@ -597,11 +597,11 @@ private struct DownloadRow: View {
             case .removal: return "Removing its files…"
             }
         }
-        let amount = "\(Format.size(progress.done)) of \(Format.size(progress.total))"
+        let amount = L("{0} of {1}", Format.size(progress.done), Format.size(progress.total))
         guard let remaining = installer.remaining else { return amount }
-        if remaining < .seconds(60) { return "\(amount) — less than a minute left" }
+        if remaining < .seconds(60) { return L("{0} — less than a minute left", amount) }
         let time = remaining.formatted(.units(allowed: [.hours, .minutes], width: .wide, maximumUnitCount: 1))
-        return "\(amount) — about \(time) left"
+        return L("{0} — about {1} left", amount, time)
     }
 }
 
@@ -614,10 +614,10 @@ private struct WarmupRow: View {
         let server = state.server
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Warming up \(server.model.map(state.displayName(of:)) ?? "")").font(.headline)
+                Text(L("Warming up {0}", server.model.map(state.displayName(of:)) ?? "")).font(.headline)
                 Spacer()
                 if let warmup = server.warmup {
-                    Text("\(warmup.steps_done) of \(warmup.steps) steps").foregroundStyle(.secondary).monospacedDigit()
+                    Text(L("{0} of {1} steps", "\(warmup.steps_done)", "\(warmup.steps)")).foregroundStyle(.secondary).monospacedDigit()
                 }
             }
             if let warmup = server.warmup {
@@ -625,7 +625,7 @@ private struct WarmupRow: View {
             } else {
                 ProgressView().progressViewStyle(.linear)
             }
-            Text(server.step.note ?? "").font(.callout).foregroundStyle(.secondary)
+            Text(server.step.note.map { L($0) } ?? "").font(.callout).foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)
     }
@@ -645,22 +645,22 @@ private struct ModelRow: View {
         let selected = state.selection == model.id
         let files = state.modelFiles[model.id]
         // A projector, which Text only leaves out of the start, says so.
-        let projector = files?.projector.map { _ in state.settings(for: model.id).textOnly ? "projector off (Text only)" : "with projector" }
-        let detail = ([model.id, model.missing ? "Not found" : model.bytes.map(Format.size), projector,
-                       files?.draft.map { _ in "with draft" }] as [String?])
+        let projector = files?.projector.map { _ in state.settings(for: model.id).textOnly ? L("projector off (Text only)") : L("with projector") }
+        let detail = ([model.id, model.missing ? L("Not found") : model.bytes.map(Format.size), projector,
+                       files?.draft.map { _ in L("with draft") }] as [String?])
             .compactMap { $0 }.joined(separator: " · ")
         Button { state.selection = model.id } label: {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(state.catalog.name(of: model.id))
-                    Text(detail)
+                    Text(L(detail))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
                 Spacer()
-                Text(phase ?? "").foregroundStyle(.secondary)
+                Text(L(phase ?? "")).foregroundStyle(.secondary)
                 // Room for the menu's button, which shows under the pointer, so that nothing moves.
                 Color.clear.frame(width: 24, height: 24)
                 // One check at a time: it shows within `quick` and leaves at once.
@@ -688,18 +688,18 @@ private struct ModelRow: View {
         }
         .onHover { hovering = $0 }
         .hoverRowAligned()
-        .accessibilityLabel("\(state.displayName(of: model.id)), \(detail)")
+        .accessibilityLabel(L("{0}, {1}", state.displayName(of: model.id), detail))
         .accessibilityValue(phase ?? "")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .help(state.catalog.about(of: model.id) ?? model.id)
         .contextMenu { actions }
         // The question goes where its answer no longer could, as a start begun from the menu bar.
         .onChange(of: state.canDelete(model.id)) { _, can in if !can { deleting = false } }
-        .confirmationDialog("Delete \(state.displayName(of: model.id))?", isPresented: $deleting) {
+        .confirmationDialog(L("Delete {0}?", state.displayName(of: model.id)), isPresented: $deleting) {
             Button("Delete", role: .destructive) { state.delete(model.id) }
         } message: {
-            Text("Its files\(model.bytes.map { ", \(Format.size($0))," } ?? "") go from the Hugging Face cache, where the splash "
-                + "command and other apps may use them too, unless another model on this Mac uses them.")
+            Text(L("Its files{0} go from the Hugging Face cache, where the splash command and other apps may use them too, unless another model on this Mac uses them.",
+                   model.bytes.map { " (\(Format.size($0)))" } ?? ""))
         }
     }
 
@@ -711,12 +711,12 @@ private struct ModelRow: View {
         if model.local {
             let files = state.modelFiles[model.id] ?? AppState.ModelFiles()
             if model.gguf {
-                Button(files.projector == nil ? "Choose Vision Projector…" : "Change Vision Projector…") { chooseProjector() }
+                Button(files.projector == nil ? L("Choose Vision Projector…") : L("Change Vision Projector…")) { chooseProjector() }
                 if files.projector != nil {
                     Button("Remove Vision Projector") { state.modelFiles[model.id, default: files].projector = nil }
                 }
             }
-            Button(files.draft == nil ? "Choose Draft Model…" : "Change Draft Model…") { chooseDraft() }
+            Button(files.draft == nil ? L("Choose Draft Model…") : L("Change Draft Model…")) { chooseDraft() }
             if files.draft != nil {
                 Button("Use the Family’s Draft") { state.modelFiles[model.id, default: files].draft = nil }
             }
@@ -742,8 +742,8 @@ private struct ModelRow: View {
         panel.canChooseDirectories = false
         panel.allowedContentTypes = UTType(filenameExtension: "gguf").map { [$0] } ?? []
         panel.directoryURL = model.id.hasSuffix(".gguf") ? URL(filePath: model.id).deletingLastPathComponent() : URL(filePath: model.id)
-        panel.prompt = "Choose"
-        panel.message = "Choose the GGUF vision projector of this model, such as mmproj-BF16.gguf."
+        panel.prompt = L("Choose")
+        panel.message = L("Choose the GGUF vision projector of this model, such as mmproj-BF16.gguf.")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         state.modelFiles[model.id, default: AppState.ModelFiles()].projector = url.path
     }
@@ -753,8 +753,8 @@ private struct ModelRow: View {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
-        panel.prompt = "Choose"
-        panel.message = "Choose the folder of a DFlash2 draft for this model."
+        panel.prompt = L("Choose")
+        panel.message = L("Choose the folder of a DFlash2 draft for this model.")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         state.modelFiles[model.id, default: AppState.ModelFiles()].draft = url.path
     }
@@ -780,13 +780,13 @@ private struct SuggestedRow: View {
         LabeledContent {
             Button("Download") { state.download(variant.id) }
                 .disabled(state.installer.running || !state.ready)
-                .help(state.downloadStatus.map { "One at a time: \($0)" } ?? "")
+                .help(state.downloadStatus.map { L("One at a time: {0}", $0) } ?? "")
                 .prominent(lead)
         } label: {
             // The anatomy of a model row.
             VStack(alignment: .leading, spacing: 2) {
                 Text(variant.name)
-                Text(([recommended ? "Recommended" : nil, variant.about, Format.size(Format.gigabytes(variant.size))]
+                Text(([recommended ? L("Recommended") : nil, variant.about, Format.size(Format.gigabytes(variant.size))]
                     as [String?]).compactMap { $0 }.joined(separator: " · "))
                     .font(.callout)
                     .foregroundStyle(.secondary)

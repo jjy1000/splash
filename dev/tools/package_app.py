@@ -97,8 +97,14 @@ def info_plist(version, build, macos_min):
     a release key, its public half and SUVerifyUpdateBeforeExtraction, for
     Sparkle to check a download's signature before it mounts the disk image,
     not after; and, left out, SUEnableAutomaticChecks, for Sparkle to ask on
-    the second launch whether to check by itself."""
-    sparkle = {"SUFeedURL": APPCAST_URL}
+    the second launch whether to check by itself.
+    The port's app checks for no update at all: it carries no appcast URL and
+    no release key, and Sparkle's automatic checks are off, so the app asks
+    nothing and fetches nothing (Updates)."""
+    sparkle = {
+        "SUEnableAutomaticChecks": False,
+        "SUAllowsAutomaticUpdates": False,
+    }
     if SPARKLE_PUBLIC_KEY:
         sparkle["SUPublicEDKey"] = SPARKLE_PUBLIC_KEY
         sparkle["SUVerifyUpdateBeforeExtraction"] = True
@@ -112,6 +118,10 @@ def info_plist(version, build, macos_min):
         "CFBundleVersion": build,
         "CFBundleIconFile": "AppIcon",
         "CFBundleIconName": "AppIcon",
+        # The app reads its strings in the language the system asks for; the
+        # Chinese translation ships in Resources/zh-Hans.lproj (copy_resources).
+        "CFBundleDevelopmentRegion": "en",
+        "CFBundleLocalizations": ["en", "zh-Hans"],
         "LSMinimumSystemVersion": macos_min,
         "LSApplicationCategoryType": "public.app-category.developer-tools",
         "NSHighResolutionCapable": True,
@@ -185,10 +195,15 @@ def compile_icon(resources, macos_min):
 
 def copy_resources(products, resources):
     """Copy the app's resource bundle, which SwiftPM built into products, into
-    resources: a bundle at the .app's root would leave it unsealed."""
+    resources: a bundle at the .app's root would leave it unsealed. The
+    Chinese translation goes with it: the .lproj folder the app reads its
+    strings from, beside the bundle."""
     shutil.copytree(
         products / RESOURCE_BUNDLE, resources / RESOURCE_BUNDLE, symlinks=True
     )
+    localization = ROOT / "app/Resources/zh-Hans.lproj"
+    if localization.is_dir():
+        shutil.copytree(localization, resources / "zh-Hans.lproj", symlinks=True)
 
 
 def add_sparkle(frameworks, framework):

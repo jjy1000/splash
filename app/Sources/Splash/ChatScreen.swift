@@ -64,7 +64,7 @@ struct ChatScreen: View {
     /// What can be done with a chat, as its title in the window's top row, its row's menu and a right
     /// click on its row give it: pin it to the list's top, or take it off there; rename it; delete it.
     @ViewBuilder private func actions(for conversation: Conversation) -> some View {
-        Button(conversation.pinned == nil ? "Pin" : "Unpin") { state.chats.pin(conversation.id, conversation.pinned == nil) }
+        Button(conversation.pinned == nil ? L("Pin") : L("Unpin")) { state.chats.pin(conversation.id, conversation.pinned == nil) }
         Button("Rename…") {
             name = conversation.title
             renaming = conversation
@@ -118,7 +118,7 @@ private struct ChatTitle<Actions: View>: View {
     private var menu: some View {
         Menu(content: actions) {
             HStack(spacing: 5) {
-                Text(conversation.title.isEmpty ? "New Chat" : conversation.title)
+                Text(conversation.title.isEmpty ? L("New Chat") : conversation.title)
                     .font(.body.weight(.medium))
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
@@ -132,7 +132,7 @@ private struct ChatTitle<Actions: View>: View {
         .buttonStyle(HoverStyle(padding: EdgeInsets()))
         .menuIndicator(.hidden)
         .help("Pin, Rename or Delete This Chat")
-        .accessibilityLabel(conversation.title.isEmpty ? "New Chat" : conversation.title)
+        .accessibilityLabel(conversation.title.isEmpty ? L("New Chat") : conversation.title)
         .accessibilityHint("Pins, renames or deletes this chat")
     }
 }
@@ -240,11 +240,11 @@ struct ChatDeletion {
     init(_ chats: [Conversation]) {
         ids = Set(chats.map(\.id))
         if chats.count == 1 {
-            title = "Delete this chat?"
-            message = "“\(chats[0].title)” will be deleted from this Mac."
+            title = L("Delete this chat?")
+            message = L("“{0}” will be deleted from this Mac.", chats[0].title)
         } else {
-            title = "Delete \(chats.count) chats?"
-            message = "They will be deleted from this Mac."
+            title = L("Delete {0} chats?", "\(chats.count)")
+            message = L("They will be deleted from this Mac.")
         }
     }
 }
@@ -361,7 +361,7 @@ private struct ChatList<Actions: View>: View {
     private func picking(_ picked: Set<UUID>, shown: [Conversation]) -> some View {
         let all = !shown.isEmpty && shown.allSatisfy { picked.contains($0.id) }
         return HStack(spacing: 2) {
-            Button(all ? "Deselect All" : "Select All") { self.picked = all ? [] : Set(shown.map(\.id)) }
+            Button(all ? L("Deselect All") : L("Select All")) { self.picked = all ? [] : Set(shown.map(\.id)) }
                 .disabled(shown.isEmpty)
             Spacer()
             // The chats picked that the search shows.
@@ -378,9 +378,9 @@ private struct ChatList<Actions: View>: View {
     /// what is searched for, which the search field's button clears.
     private var empty: some View {
         VStack(spacing: 4) {
-            Text(query.isEmpty ? "No Chats Yet" : "No Results for “\(query)”")
+            Text(query.isEmpty ? L("No Chats Yet") : L("No Results for “{0}”", query))
                 .font(.callout.weight(.medium))
-            Text(query.isEmpty ? "Chats show here once they have a message." : "Check the spelling or try a new search.")
+            Text(query.isEmpty ? L("Chats show here once they have a message.") : L("Check the spelling or try a new search."))
                 .font(.caption)
         }
         .foregroundStyle(.secondary)
@@ -407,7 +407,7 @@ private struct ChatList<Actions: View>: View {
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
                 ForEach(sections) { section in
-                    Text(section.group.title)
+                    Text(L(section.group.title))
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 8)
@@ -465,7 +465,7 @@ private struct ChatRow<Actions: View>: View {
                     Image(systemName: picked ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(picked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 }
-                Text(conversation.title.isEmpty ? "New Chat" : conversation.title)
+                Text(conversation.title.isEmpty ? L("New Chat") : conversation.title)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if answering && !more {
@@ -543,7 +543,7 @@ private struct ConversationView: View {
     private func page(_ conversation: Conversation) -> TranscriptPage {
         let server = state.server
         let askAgain = TranscriptPage.AskAgain(enabled: server.answers && state.chats.streaming == nil,
-                                               help: "Ask \(server.model.map(state.displayName(of:)) ?? "the model") Again")
+                                               help: L("Ask {0} Again", server.model.map(state.displayName(of:)) ?? L("the model")))
         return TranscriptPage(conversation, askAgain: askAgain, name: state.displayName(of:))
     }
 }

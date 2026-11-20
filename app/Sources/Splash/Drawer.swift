@@ -360,14 +360,14 @@ private struct DrawerView: View {
                 }
             HStack(spacing: 10) {
                 Segments(selected: drawer.part, pick: { state.showDrawer($0) }, segments: [
-                    .init(title: "Terminal", value: .terminal),
-                    .init(title: "Logs", value: .logs),
+                    .init(title: L("Terminal"), value: .terminal),
+                    .init(title: L("Logs"), value: .logs),
                 ])
                 switch drawer.part {
                 case .terminal: TerminalTabs()
                 case .logs:
                     Segments(selected: drawer.log, pick: { drawer.log = $0 },
-                             segments: LogSource.allCases.map { .init(title: $0.rawValue, value: $0) })
+                             segments: LogSource.allCases.map { .init(title: L($0.rawValue), value: $0) })
                     Spacer(minLength: 0)
                     Button {
                         NSWorkspace.shared.activateFileViewerSelecting([drawer.log.url(in: state)])

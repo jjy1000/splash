@@ -1,4 +1,3 @@
-import Combine
 import Foundation
 import Sparkle
 
@@ -11,26 +10,12 @@ import Sparkle
 /// An app built without the key, as one `swift build` makes, checks nothing and says nothing.
 @MainActor @Observable
 final class Updates {
-    /// Whether "Check for Updates…" can check now: Sparkle has started and is not checking already.
-    private(set) var canCheck = false
     @ObservationIgnored private let controller = SPUStandardUpdaterController(
         startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
-    @ObservationIgnored private var observation: AnyCancellable?
-
-    init() {
-        // Sparkle changes it on the main thread.
-        observation = controller.updater.publisher(for: \.canCheckForUpdates)
-            .sink { [weak self] canCheck in MainActor.assumeIsolated { self?.canCheck = canCheck } }
-    }
 
     /// Starts Sparkle's schedule of checks, in an app built with the release key.
     func start() {
         guard Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") != nil else { return }
         controller.startUpdater()
-    }
-
-    /// Checks now, showing what Sparkle finds.
-    func check() {
-        controller.checkForUpdates(nil)
     }
 }

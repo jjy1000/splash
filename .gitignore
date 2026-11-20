@@ -11,3 +11,6 @@ __pycache__/
 dist/
 app/.build/
 install/download-token
+
+# Local copies of dependencies; the build resolves packages remotely.
+app/vendor/

@@ -88,26 +88,26 @@ final class Installer {
     /// whether it did what was asked.
     nonisolated static func words(_ result: Result, name: String) -> (title: String, detail: String, done: Bool) {
         switch result {
-        case .checked(.updated): ("\(name) is updated", "Its next start uses the new files.", true)
-        case .checked(.upToDate): ("\(name) is up to date", "Hugging Face has nothing newer.", true)
-        case .checked(.unreachable): ("Splash couldn’t check \(name) for updates", "Hugging Face was not reachable.", false)
-        case .checked(.kept): ("Splash couldn’t update \(name)", "It kept the installed version.", false)
-        case .deleted(let freed) where freed > 0: ("Deleted \(name)", "Freed \(Format.size(freed)).", true)
-        case .deleted: ("Deleted \(name)", "Its files stayed: other models or tools use them.", true)
+        case .checked(.updated): (L("{0} is updated", name), L("Its next start uses the new files."), true)
+        case .checked(.upToDate): (L("{0} is up to date", name), L("Hugging Face has nothing newer."), true)
+        case .checked(.unreachable): (L("Splash couldn’t check {0} for updates", name), L("Hugging Face was not reachable."), false)
+        case .checked(.kept): (L("Splash couldn’t update {0}", name), L("It kept the installed version."), false)
+        case .deleted(let freed) where freed > 0: (L("Deleted {0}", name), L("Freed {0}.", Format.size(freed)), true)
+        case .deleted: (L("Deleted {0}", name), L("Its files stayed: other models or tools use them."), true)
         }
     }
 
     /// A failure installing `model`, in words a user can act on.
     nonisolated static func problem(_ failure: Failure, model: String) -> String {
-        let name = model.split(separator: ":")[0]
+        let name = String(model.split(separator: ":")[0])
         switch failure.kind {
         case "not_found":
-            return "Hugging Face has no public model named \(name). Check the name, then try again."
+            return L("Hugging Face has no public model named {0}. Check the name, then try again.", name)
         case "offline":
-            return "Splash couldn’t reach Hugging Face. Check the internet connection, then try again."
+            return L("Splash couldn’t reach Hugging Face. Check the internet connection, then try again.")
         case "auth":
-            return "Hugging Face refused access to \(name). Sign in with an account that can read it (hf auth login) and, "
-                + "if the model asks, accept its terms at huggingface.co/\(name), then try again."
+            return L("Hugging Face refused access to {0}. Sign in with an account that can read it (hf auth login) and, ", name)
+                + L("if the model asks, accept its terms at huggingface.co/{0}, then try again.", name)
         default:
             return failure.message
         }
@@ -129,9 +129,9 @@ final class Installer {
         /// downloads it.
         func phrase(_ name: String, downloading: Bool) -> String {
             switch self {
-            case .download: "Downloading \(name)"
-            case .check: downloading ? "Downloading \(name)" : "Checking \(name) for updates"
-            case .removal: "Deleting \(name)"
+            case .download: L("Downloading {0}", name)
+            case .check: downloading ? L("Downloading {0}", name) : L("Checking {0} for updates", name)
+            case .removal: L("Deleting {0}", name)
             }
         }
     }
@@ -210,14 +210,14 @@ final class Installer {
                 exited: { [weak self] in self?.exited($0) }
             )
         } catch {
-            failure = (model, "Splash couldn’t start: \(error.localizedDescription)")
+            failure = (model, L("Splash couldn’t start: {0}", error.localizedDescription))
             self.model = nil
             return
         }
         guard work != .removal else { return }
         // A download takes long; the Mac must not sleep through it.
         activity = ProcessInfo.processInfo.beginActivity(
-            options: [.userInitiated, .idleSystemSleepDisabled], reason: "Downloading \(model)")
+            options: [.userInitiated, .idleSystemSleepDisabled], reason: L("Downloading {0}", model))
     }
 
     /// Stops the download: SIGINT, as Ctrl+C sends, then SIGKILL if it is still running 5 s later.
@@ -284,7 +284,7 @@ final class Installer {
             }
         } else if !cancelled {
             failure = (model, reported.map { Self.problem($0, model: model) }
-                ?? "It stopped unexpectedly. The log has the details.")
+                ?? L("It stopped unexpectedly. The log has the details."))
         }
     }
 }

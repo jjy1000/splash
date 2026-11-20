@@ -3,7 +3,7 @@
      Nothing loads from the network: scripts come from this folder, and the app adds markdown-it
      and highlight.js from its runtime; images are the user's own, which the app serves
      (chat-image:). -->
-<html lang="en">
+<html lang="zh-Hans">
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data: chat-image:">
 <meta name="color-scheme" content="light dark">
@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="transcript.css">
 <main id="messages"></main>
 <button id="latest" class="hover" type="button" title="Scroll to Latest" aria-label="Scroll to Latest" aria-hidden="true" tabindex="-1">
+  <!-- The words come from the app (window.__splashL10n), replaced as the page loads. -->
   <span class="glyph down"></span>
 </button>
 <script src="page.js"></script>

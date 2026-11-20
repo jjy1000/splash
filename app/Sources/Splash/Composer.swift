@@ -73,7 +73,7 @@ final class Draft {
     }
 
     private func noticeUnattached(_ failed: Int) {
-        notice = Notice(text: failed == 1 ? "An image couldn’t be attached" : "\(failed) images couldn’t be attached",
+        notice = Notice(text: failed == 1 ? L("An image couldn’t be attached") : L("{0} images couldn’t be attached", "\(failed)"),
                         conversation: conversation)
     }
 
@@ -93,7 +93,7 @@ final class Draft {
             attaching -= urls.count
             let failed = read.filter { $0.1 == nil }.map { $0.0.lastPathComponent }
             if let first = failed.first {
-                notice = Notice(text: failed.count == 1 ? "“\(first)” couldn’t be read" : "\(failed.count) PDFs couldn’t be read",
+                notice = Notice(text: failed.count == 1 ? L("“{0}” couldn’t be read", first) : L("{0} PDFs couldn’t be read", "\(failed.count)"),
                                 conversation: conversation)
             }
         }
@@ -194,7 +194,7 @@ struct Composer: View {
             }
             ComposerField(text: $draft.text, focusRequests: draft.focusRequests,
                           yields: state.terminalShows,
-                          placeholder: "Message Splash", submit: state.sendDraft, cancel: stop, acceptsImages: images,
+                          placeholder: L("Message Splash"), submit: state.sendDraft, cancel: stop, acceptsImages: images,
                           attach: { draft.attach($0, unreadable: $1) }, attachPDFs: { draft.attach(pdfs: $0) })
             // As the server's stage changes them (`MainView`), a control that goes goes at once, and
             // one that comes fades in once those beside it have moved, as a row of a page does: as
@@ -226,8 +226,8 @@ struct Composer: View {
                 .buttonStyle(InkCircle())
                 .disabled(!streaming && !state.canSendDraft)
                 .keyboardShortcut(streaming ? KeyboardShortcut(".", modifiers: .command) : nil)
-                .help(streaming ? "Stop" : help)
-                .accessibilityLabel(streaming ? "Stop" : "Send")
+                .help(streaming ? L("Stop") : help)
+                .accessibilityLabel(streaming ? L("Stop") : L("Send"))
             }
             .buttonStyle(.hover)
             // The first control's glyph on the text's edge.
@@ -262,15 +262,15 @@ struct Composer: View {
     }
 
     private var help: String {
-        if !state.server.answers { return "Available once a model is running" }
-        if draft.attaching > 0 { return "Reading the attachments…" }
+        if !state.server.answers { return L("Available once a model is running") }
+        if draft.attaching > 0 { return L("Reading the attachments…") }
         if let streaming = state.chats.streaming, streaming != state.chats.selection {
             let title = state.chats.conversations.first { $0.id == streaming }?.title ?? ""
-            return title.isEmpty ? "Wait for the reply in another chat" : "Wait for the reply in “\(title)”"
+            return title.isEmpty ? L("Wait for the reply in another chat") : L("Wait for the reply in “{0}”", title)
         }
         if let problem = state.attachmentProblem { return problem }
         if let note = state.overflow?.note { return note }
-        return "Send"
+        return L("Send")
     }
 
     /// Stops the open conversation's reply, the way Escape cancels; false when none streams.
@@ -357,7 +357,7 @@ private struct EngineSlot: View {
         let name = server.model.map(state.displayName(of:)) ?? ""
         let words = switch server.phase {
         case .ready where !server.recovering: name
-        case .stopped: state.installed.isEmpty ? "No model on this Mac" : "No model running"
+        case .stopped: state.installed.isEmpty ? L("No model on this Mac") : L("No model running")
         default: state.status
         }
         let mark = StatusMark(look: state.serverStatus.look, since: server.since, size: 12)
@@ -377,7 +377,7 @@ private struct EngineSlot: View {
             let models = state.installed.map { model in
                 PopupItem(id: model.id, title: state.displayName(of: model.id), disabled: !state.canStart(model.id))
             }
-            PopupMenu(header: "Model", items: models + [PopupItem(id: "", title: "Manage Models…", separated: true)],
+            PopupMenu(header: L("Model"), items: models + [PopupItem(id: "", title: L("Manage Models…"), separated: true)],
                       chosen: state.checkedModel, above: true) { choice in
                 if choice.isEmpty { state.section = .server } else { state.choose(choice) }
             } label: {
@@ -422,9 +422,9 @@ private struct EffortMenu: View {
             let choices = (levels ? reasoning.efforts.reversed() : ["on"])
                 + (levels && reasoning.default == nil && thinks ? [""] : []) + ["none"]
             let chosen = state.effort.isEmpty ? initial : !levels && state.effort != "none" ? "on" : state.effort
-            PopupMenu(header: "Thinking", items: choices.map { choice in
+            PopupMenu(header: L("Thinking"), items: choices.map { choice in
                 // The default's own item is named Default already.
-                PopupItem(id: choice, title: Self.title(choice), badge: choice == initial && !choice.isEmpty ? "Default" : nil)
+                PopupItem(id: choice, title: Self.title(choice), badge: choice == initial && !choice.isEmpty ? L("Default") : nil)
             }, chosen: chosen, above: true) { choice in
                 // On, for a model whose thinking is only on or off, is any effort but none.
                 state.effort = choice == initial ? "" : choice == "on" ? "medium" : choice
@@ -450,11 +450,11 @@ private struct EffortMenu: View {
     /// An effort's name.
     private static func title(_ effort: String) -> String {
         switch effort {
-        case "": "Default"
-        case "on": "Thinking"
-        case "none": "No Thinking"
-        case "xhigh": "Extra High"
-        default: effort.capitalized
+        case "": L("Default")
+        case "on": L("Thinking")
+        case "none": L("No Thinking")
+        case "xhigh": L("Extra High")
+        default: L(effort.capitalized)
         }
     }
 }
@@ -491,7 +491,7 @@ private struct Attachments: View {
                         }
                         .buttonStyle(.borderless)
                         .offset(x: 6, y: -6)
-                        .accessibilityLabel(attachment.kind == .pdf ? "Remove PDF" : "Remove Image")
+                        .accessibilityLabel(attachment.kind == .pdf ? L("Remove PDF") : L("Remove Image"))
                     }
                 }
             }

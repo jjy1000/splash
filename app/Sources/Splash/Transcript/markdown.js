@@ -96,12 +96,16 @@ const markdown = (() => {
     ]));
   }
 
+  // The words the app carries a translation for (window.__splashL10n); a key is itself when it
+  // has none, as it is when the script runs before the app has put its words in.
+  const t = key => (window.__splashL10n || {})[key] || key;
+
   // Code, outlined, under its language and Copy; highlighted when highlight.js knows the language,
   // but while it streams, `open`.
   function code(source, language, open) {
     const text = source.replace(/\n$/, '');
     return `<figure class="code"><figcaption><span>${escape(language)}</span>` +
-      `<button type="button" class="hover copy-code" title="Copy" aria-label="Copy Code">${copyGlyphs}</button></figcaption>` +
+      `<button type="button" class="hover copy-code" title="${t('Copy')}" aria-label="${t('Copy Code')}">${copyGlyphs}</button></figcaption>` +
       `<pre><code>${open ? escape(text) : highlighted(text, language)}</code></pre></figure>`;
   }
 

@@ -29,14 +29,18 @@ const transcript = (() => {
   let conversation = null;
   let askAgain = {enabled: false, help: ''};
 
+  // The words the app carries a translation for (window.__splashL10n); a key is itself when it
+  // has none, as it is when the script runs before the app has put its words in.
+  const t = key => (window.__splashL10n || {})[key] || key;
+
   const replyMarkup =
     '<div class="line"><button type="button" class="hover toggle"><span class="glyph chevron"></span>' +
     '<span class="verb"></span><span class="facts"></span></button>' +
     '<div class="thought"><div class="fold"><div class="reasoning"><div class="text"><div></div></div></div></div></div></div>' +
     '<div class="markdown"></div>' +
     '<p class="error"><span class="glyph warning"></span><span class="message"></span></p>' +
-    '<div class="actions"><button type="button" class="hover copy-reply" title="Copy" aria-label="Copy Reply">' + markdown.copyGlyphs +
-    '</button><button type="button" class="hover again" aria-label="Ask Again"><span class="glyph again"></span></button>' +
+    '<div class="actions"><button type="button" class="hover copy-reply" title="' + t('Copy') + '" aria-label="' + t('Copy Reply') + '">' + markdown.copyGlyphs +
+    '</button><button type="button" class="hover again" aria-label="' + t('Ask Again') + '"><span class="glyph again"></span></button>' +
     '<span class="details"></span></div>';
 
   // Draws `message`; a reply's Markdown `later` where it is above a conversation's first screen.

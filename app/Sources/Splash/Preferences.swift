@@ -234,7 +234,7 @@ struct LaunchOption: Identifiable, Sendable {
 
     /// What the option lacks to have effect with the others set as they are; nil while it has it.
     func lacks(_ settings: ServeSettings) -> String? {
-        let reasons = requires.filter { !$0.met(settings) }.map(\.reason)
+        let reasons = requires.filter { !$0.met(settings) }.map { L($0.reason) }
         return reasons.isEmpty ? nil : reasons.joined(separator: " ")
     }
 
@@ -308,7 +308,7 @@ struct ModelFamily: Decodable, Equatable, Sendable {
     /// they serve; nil for any other.
     func refusal(_ flag: String, _ value: String) -> String? {
         guard flag == "--max-context", let tokens = Int(value), let most = maxContextTokens, tokens > most else { return nil }
-        return "The model picked serves at most \(ContextLength.title(most)); it starts on Auto."
+        return L("The model picked serves at most {0}; it starts on Auto.", ContextLength.title(most))
     }
 
     /// What to beware of with `value` for the option `flag`, which its models take: a context
@@ -338,7 +338,7 @@ extension LaunchOption {
             help: "The most memory the model may use, to leave room for other apps. Auto gives it what this Mac can.",
             section: .main,
             kind: .choice(standard: "Auto", choices: ServeSettings.memoryLimits(memory: Catalog.memory).map { ("\($0)G", "\($0) GB") },
-                          custom: Value(prompt: "40", message: "Gigabytes, a whole number. This Mac has \(Catalog.memory) GB.",
+                          custom: Value(prompt: "40", message: L("Gigabytes, a whole number. This Mac has {0} GB.", "\(Catalog.memory)"),
                                         parse: { Int($0.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? "\($0)G" : nil } },
                                         text: { String($0.dropLast()) }, title: { "\($0.dropLast()) GB" }))),
         LaunchOption(
@@ -569,7 +569,7 @@ extension LaunchOption {
 
     /// A size typed in, as `splash serve` takes one: bytes, or a number with K, M or G.
     private static func size(example: String) -> Value {
-        Value(prompt: example, message: "A size with K, M or G, such as \(example).",
+        Value(prompt: example, message: L("A size with K, M or G, such as {0}.", example),
               parse: { text in
                   let value = text.trimmingCharacters(in: .whitespaces).uppercased().replacing(/\s+/, with: "")
                   return value.wholeMatch(of: /\d+(\.\d+)?[KMG]|\d+/) != nil ? value : nil
@@ -598,7 +598,7 @@ enum ContextLength {
 
     /// A length as the menu names it: 32K tokens, 1M tokens, 100,000 tokens.
     static func title(_ tokens: Int) -> String {
-        "\(figure(tokens)) tokens"
+        L("{0} tokens", figure(tokens))
     }
 
     /// A length in short: 32K, 1M, 100,000.
@@ -616,18 +616,22 @@ enum ContextLength {
     /// What the sheet that asks for a length says, for a model of `family`: the most it serves,
     /// and whether YaRN stretches its own window that far.
     static let message: @Sendable (ModelFamily) -> String = { family in
-        let units = "Tokens, with K for 1024 or M for a million"
         guard let window = family.contextTokens, let most = family.maxContextTokens else {
-            return "\(units), such as 100K or 1M. \(yarn(nil))"
+            return L("Tokens, with K for 1024 or M for a million, such as 100K or 1M. {0}", yarn(nil))
         }
-        guard most > window else { return "\(units), such as 100K; at most \(figure(window)), the model’s own window." }
-        return "\(units), such as 100K or 1M; at most \(figure(most)). \(yarn(window))"
+        guard most > window else {
+            return L("Tokens, with K for 1024 or M for a million, such as 100K; at most {0}, the model’s own window.", figure(window))
+        }
+        return L("Tokens, with K for 1024 or M for a million, such as 100K or 1M; at most {0}. {1}", figure(most), yarn(window))
     }
 
     /// What a length past a model's own window `window`, which YaRN stretches, costs: one sentence,
     /// the window named where it is known.
     static func yarn(_ window: Int?) -> String {
-        "Past the model’s own window\(window.map { ", \(figure($0))," } ?? "") it stretches it with YaRN, which changes answers at every length."
+        guard let window else {
+            return L("Past the model’s own window it stretches it with YaRN, which changes answers at every length.")
+        }
+        return L("Past the model’s own window, {0}, it stretches it with YaRN, which changes answers at every length.", figure(window))
     }
 
     /// The most context `splash serve` takes, its MAX_YARN_CONTEXT_TOKENS, which a test holds this
@@ -657,7 +661,7 @@ struct Keychain: Sendable {
     /// Why the Keychain didn't read or keep the key.
     struct Failure: LocalizedError {
         let status: OSStatus
-        var errorDescription: String? { SecCopyErrorMessageString(status, nil) as String? ?? "Keychain error \(status)." }
+        var errorDescription: String? { SecCopyErrorMessageString(status, nil) as String? ?? L("Keychain error {0}.", "\(status)") }
     }
 
     private var query: [CFString: Any] {

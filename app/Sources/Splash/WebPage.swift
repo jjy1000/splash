@@ -46,6 +46,22 @@ final class WebPage: NSObject {
             configuration.userContentController.addUserScript(
                 WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
+        // The words the page itself writes into buttons: the page reads them from `__splashL10n`,
+        // falling back to the keys the app carries no translation for.
+        let words = ["Copy", "Copy Reply", "Ask Again", "Copy Code", "Scroll to Latest"]
+        let table = Dictionary(uniqueKeysWithValues: words.map { ($0, L($0)) })
+        if let json = try? JSONSerialization.data(withJSONObject: table),
+           let text = String(data: json, encoding: .utf8) {
+            let ahead = WKUserScript(source: "window.__splashL10n = \(text);",
+                                     injectionTime: .atDocumentStart, forMainFrameOnly: true)
+            configuration.userContentController.addUserScript(ahead)
+            let behind = WKUserScript(source: """
+                const latest = document.getElementById('latest');
+                const title = (window.__splashL10n || {})['Scroll to Latest'];
+                if (latest && title) { latest.setAttribute('title', title); latest.setAttribute('aria-label', title); }
+                """, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+            configuration.userContentController.addUserScript(behind)
+        }
         configuration.userContentController.add(Messages(self), name: "page")
         for (scheme, handler) in schemes { configuration.setURLSchemeHandler(handler, forURLScheme: scheme) }
         let view = PageWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), configuration: configuration)

@@ -7,13 +7,12 @@ struct SplashApp: App {
 
     var body: some Scene {
         let state = delegate.state
-        let updates = delegate.updates
         Window("Splash", id: "main") {
             MainView()
                 .environment(state)
         }
         .defaultSize(width: 1120, height: 780)
-        .commands { SplashCommands(state: state, updates: updates) }
+        .commands { SplashCommands(state: state) }
 
         MenuBarExtra {
             MenuBarPanel()
@@ -30,15 +29,10 @@ struct SplashApp: App {
 /// the app runs on without it: the sidebar and the drawer then show.
 struct SplashCommands: Commands {
     let state: AppState
-    let updates: Updates
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         let shows = state.windowShows
-        CommandGroup(after: .appInfo) {
-            Button("Check for Updates…") { updates.check() }
-                .disabled(!updates.canCheck)
-        }
         CommandGroup(after: .pasteboard) {
             // In what the drawer shows: a terminal, a log.
             Button("Find…") { state.drawer.find() }
@@ -59,12 +53,12 @@ struct SplashCommands: Commands {
         // The toolbar holds the switch to the Chat and the Server's button; it is not to be
         // hidden. The sidebar is.
         CommandGroup(replacing: .toolbar) {
-            Button(shows && state.showsSidebar ? "Hide Sidebar" : "Show Sidebar") {
+            Button(L(shows && state.showsSidebar ? "Hide Sidebar" : "Show Sidebar")) {
                 if shows { state.toggleSidebar() } else { inWindow { state.showsSidebar = true } }
             }
             .keyboardShortcut("b")
             .disabled(!state.available || state.section == .server)
-            Button(shows && state.showsDrawer ? "Hide Terminal and Logs" : "Show Terminal and Logs") {
+            Button(L(shows && state.showsDrawer ? "Hide Terminal and Logs" : "Show Terminal and Logs")) {
                 if shows { state.toggleDrawer() } else { inWindow { state.showDrawer(state.drawer.part) } }
             }
             .keyboardShortcut("j")
@@ -120,8 +114,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     override convenience init() {
         guard let runtime = Runtime.locate() else {
             let alert = NSAlert()
-            alert.messageText = "Splash is damaged"
-            alert.informativeText = "Its runtime is missing. Download Splash again."
+            alert.messageText = L("Splash is damaged")
+            alert.informativeText = L("Its runtime is missing. Download Splash again.")
             alert.runModal()
             exit(1)
         }
@@ -248,10 +242,10 @@ private final class QuitQuestion: NSObject {
             return
         }
         let alert = NSAlert()
-        alert.messageText = "Quit Splash?"
+        alert.messageText = L("Quit Splash?")
         alert.informativeText = message
         // Return chooses the first, Escape Cancel, as AppKit gives an alert's buttons.
-        for (title, action) in [("Quit", #selector(quitChosen)), ("Cancel", #selector(cancelChosen))] {
+        for (title, action) in [(L("Quit"), #selector(quitChosen)), (L("Cancel"), #selector(cancelChosen))] {
             let button = alert.addButton(withTitle: title)
             button.target = self
             button.action = action
