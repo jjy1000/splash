@@ -92,13 +92,19 @@ class PackageAppTests(unittest.TestCase):
                 "CFBundleVersion": "1505",
                 "CFBundleIconFile": "AppIcon",
                 "CFBundleIconName": "AppIcon",
+                # The app reads its strings in the language the system asks
+                # for; the Chinese translation ships beside them.
+                "CFBundleDevelopmentRegion": "en",
+                "CFBundleLocalizations": ["en", "zh-Hans"],
                 "LSMinimumSystemVersion": "26.4",
                 "LSApplicationCategoryType": "public.app-category.developer-tools",
                 "NSHighResolutionCapable": True,
                 "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
                 "NSHumanReadableCopyright": "Copyright © Inco AI",
-                "SUFeedURL": "https://github.com/incoai/splash/releases/latest/"
-                "download/appcast.xml",
+                # No appcast and both of Sparkle's switches off: the port
+                # checks for no update at all (Updates).
+                "SUEnableAutomaticChecks": False,
+                "SUAllowsAutomaticUpdates": False,
             },
         )
 
@@ -150,8 +156,18 @@ class PackageAppTests(unittest.TestCase):
             info = package_app.info_plist("1.5.0", "1600", "26.4")
         self.assertEqual(info["SUPublicEDKey"], key)
         self.assertIs(info["SUVerifyUpdateBeforeExtraction"], True)
-        # Sparkle asks on the second launch whether to check by itself.
-        self.assertNotIn("SUEnableAutomaticChecks", info)
+
+    def test_the_app_carries_no_appcast_and_asks_for_no_update(self):
+        # The port checks for no update at all, with or without a release key:
+        # upstream's disk images do not run on Apple7/8 GPUs, so the bundle
+        # names no appcast and both of Sparkle's switches are off (Updates).
+        key = base64.b64encode(bytes(range(32))).decode()
+        for release_key in ("", key):
+            with mock.patch.object(package_app, "SPARKLE_PUBLIC_KEY", release_key):
+                info = package_app.info_plist("1.5.0", "1600", "26.4")
+            self.assertNotIn("SUFeedURL", info)
+            self.assertIs(info["SUEnableAutomaticChecks"], False)
+            self.assertIs(info["SUAllowsAutomaticUpdates"], False)
 
     def test_the_sparkle_public_key_is_the_release_keys(self):
         # Every app shipped holds it and takes only updates its private half
