@@ -159,11 +159,15 @@ class CompileConfigurationTests(unittest.TestCase):
     )
 
     def make(self, *arguments):
+        # make -p echoes the environment, whose values need not be UTF-8: the
+        # shell's '_' holds the last command in the session's own encoding.
+        # The variables this test reads are ASCII.
         return subprocess.run(
             ("make", *arguments),
             cwd=build_identity.ROOT,
             capture_output=True,
             text=True,
+            errors="replace",
         )
 
     def build(self, *arguments):
