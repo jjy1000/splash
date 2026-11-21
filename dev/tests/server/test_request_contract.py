@@ -438,9 +438,9 @@ class RequestContractTests(HarnessTestCase):
             (b"GARBAGE\r\n", 400, "invalid_request_error"),
             (b"GET / FOO/1.1\r\n", 400, "invalid_request_error"),
             # HTTP/0.9's request line, which has no version. Python before
-            # 3.13 reads headers after it all the same.
+            # 3.14 reads headers after it all the same; 3.14 skips them.
             (
-                b"GET /\r\n" + b"\r\n" * (sys.version_info < (3, 13)),
+                b"GET /\r\n" + b"\r\n" * (sys.version_info < (3, 14)),
                 505,
                 "http_version_not_supported",
             ),
