@@ -33,8 +33,37 @@ class ImageError(ValueError):
     pass
 
 
+# What Anthropic's API says of an image it cannot process. Its clients act on
+# the words: Claude Code replaces that image in the conversation with a note
+# and goes on, where any other 400 fails every later request that resends it.
+UNPROCESSABLE = "Could not process image"
+
+
 class ImageCapacityError(ImageError):
     pass
+
+
+# What standard base64 decoding is lenient about (decode_base64): ASCII
+# whitespace, as `base64` on Linux wraps its output at 76 columns, and the
+# URL-safe alphabet's two characters.
+_BASE64_LENIENCE = str.maketrans(
+    {" ": None, "\t": None, "\n": None, "\r": None, "-": "+", "_": "/"}
+)
+
+
+def decode_base64(encoded: str) -> bytes:
+    """The bytes of a base64 text, standard or URL-safe, wrapped or not,
+    padded or not; a ValueError for any other text."""
+    text = encoded.translate(_BASE64_LENIENCE)
+    return base64.b64decode(text + "=" * (-len(text) % 4), validate=True)
+
+
+def base64_limit(size: int) -> int:
+    """The longest base64 text of size bytes that decode_base64 takes,
+    which bounds a text before it is decoded: padded, and wrapped at 76
+    columns with a two-character break after each line."""
+    characters = 4 * ((size + 2) // 3)
+    return characters + 2 * ((characters + 75) // 76)
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,10 +86,10 @@ def decode_data_url(url) -> bytes:
     header, _, encoded = url.partition(",")
     if ";base64" not in header:
         raise ImageError("image data URLs must be base64-encoded")
-    if len(encoded) > MAX_IMAGE_BYTES * 4 // 3 + 4:
+    if len(encoded) > base64_limit(MAX_IMAGE_BYTES):
         raise ImageError("image exceeds the size limit")
     try:
-        raw = base64.b64decode(encoded, validate=True)
+        raw = decode_base64(encoded)
     except (ValueError, TypeError) as error:
         raise ImageError("image data URL is not valid base64") from error
     if len(raw) > MAX_IMAGE_BYTES:
@@ -135,7 +164,7 @@ def prepare(payload: bytes, max_pixels: int = MAX_PIXELS) -> PreparedImage:
     except ImageError:
         raise
     except Exception as error:
-        raise ImageError("image could not be decoded") from error
+        raise ImageError(UNPROCESSABLE) from error
     grid_height, grid_width = height // PATCH, width // PATCH
     digest = hashlib.sha256(struct.pack("<II", grid_height, grid_width) + pixels)
     digest_lo, digest_hi = struct.unpack_from("<QQ", digest.digest())

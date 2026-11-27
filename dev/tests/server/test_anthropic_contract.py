@@ -28,6 +28,7 @@ from server.chat_messages import normalize_messages
 from server.dialects import anthropic as anthropic_dialect
 from server.errors import APIError
 from server.output import MAX_STOP_CHARACTERS
+from server.protocol import MAX_IMAGE_SPANS
 from server.tool_schema import normalize_tools
 
 SCHEMA = {
@@ -126,6 +127,24 @@ def stream_events(payload):
 
 
 class AnthropicAdapterTest(unittest.TestCase):
+    def test_more_images_than_a_request_holds_names_the_oldest_block(self):
+        image = {
+            "type": "image",
+            "source": {"type": "base64", "media_type": "image/png", "data": "AA=="},
+        }
+        messages = [
+            {"role": "user", "content": [image] * (MAX_IMAGE_SPANS + 1)},
+        ]
+        with self.assertRaisesRegex(
+            APIError,
+            f"^messages\\.0\\.content\\.0\\.image: "
+            f"requests support at most {MAX_IMAGE_SPANS} images$",
+        ):
+            anthropic_dialect.to_chat_prompt(
+                anthropic_body(messages=messages),
+                thinking_resolver=no_signed_thinking,
+            )
+
     def test_billing_only_system_suffix_does_not_hide_an_assistant_prefill(self):
         body = request_body(
             messages=[

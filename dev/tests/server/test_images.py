@@ -190,6 +190,26 @@ class DataUrlTest(unittest.TestCase):
                 with self.assertRaises(images.ImageError):
                     images.decode_data_url(invalid)
 
+    def test_wrapped_unpadded_and_url_safe_base64_decodes(self):
+        payload = png_bytes(64, 64)
+        encoded = base64.b64encode(payload).decode()
+        wrapped = "\n".join(
+            encoded[index : index + 76] for index in range(0, len(encoded), 76)
+        )
+        for text in (
+            wrapped,
+            encoded.rstrip("="),
+            encoded.replace("+", "-").replace("/", "_"),
+        ):
+            with self.subTest(text=text[:16]):
+                url = "data:image/png;base64," + text
+                self.assertEqual(images.decode_data_url(url), payload)
+
+    def test_an_undecodable_image_says_what_anthropic_says(self):
+        with self.assertRaises(images.ImageError) as raised:
+            images.prepare(b"not an image")
+        self.assertEqual(str(raised.exception), images.UNPROCESSABLE)
+
 
 class ImageCacheTest(unittest.TestCase):
     def test_request_budget_counts_repeated_images_and_all_live_batches(self):
