@@ -104,6 +104,9 @@ struct ClaimSpec final {
   // No lane yields for it, so short of what it lacks it takes what the
   // order gives (MemoryLedger::free).
   bool lone = false;
+  // A Host claim's pass while a start the host refused waits: short of critical
+  // pressure, only it takes certain reuse (takeRights).
+  bool forRefusedStart = false;
 };
 
 // Claims take ids from 1 up, never again: 64 bits never run out.
@@ -243,12 +246,13 @@ struct TakeRights final {
 // lane; a need the host refused from its own lane, in place; the host from
 // every lane while macOS's pressure is above normal, for its deficit under
 // its warning as for its margin under its critical pressure; no other claim.
-// Certain reuse, which a request rebuilds at its whole prefill, goes to
-// in-service work; a start and optional work take the resume point but never
-// a queued chain, since a running lane beats a queued one and a new request
-// does not. The host waits for writes short of critical pressure and never
+// Certain reuse, a queued chain or the resume point, goes to every claim but a
+// pool's growth and the host's pass short of critical pressure with no start it
+// refused waiting: only KV of the lanes in service is cache no claim takes
+// outside them, and a start written to the SSD first costs a read-back (#758).
+// The host waits for writes short of critical pressure and never
 // for landings, which its pass's target is net of; at critical pressure it
-// is Immediate but takes the store, certain reuse and units in use. No pool
+// is Immediate but takes the store and units in use. No pool
 // unit for a claim below a lane in service, since the pools serve every
 // lane, and none for a pool's growth. The pooled buffers the next lane
 // starts from go to in-service KV that can wait, last of all: the memory

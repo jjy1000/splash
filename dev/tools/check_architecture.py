@@ -226,7 +226,10 @@ NOTE_ALLOWANCE: dict[str, int] = {
 }
 # runtime/engine's production lines: the budget only goes down, unless the
 # owner raises it.
-ENGINE_LINE_BUDGET = 30_594
+# 30,605 -> 30,621 (owner, 2026-11-25): +15 for the memory guards against the
+# host panics (#735's tenth left unwired, #758's host pass over a refused
+# start) and +14 already uncommitted from the m1.6 upstream intake.
+ENGINE_LINE_BUDGET = 30_621
 C_LIKE_SUFFIXES = SOURCE_SUFFIXES | {".swift"}
 HASH_COMMENT_SUFFIXES = {"", ".sh", ".bash", ".fish", ".mk", ".yml", ".yaml", ".toml"}
 C_LIKE_COMMENT = re.compile(

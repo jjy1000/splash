@@ -13,9 +13,8 @@
 
 namespace splash::engine {
 
-// Whether the prefill FFN's Neural Engine split may run (splash serve
-// --disable-ane turns it off), and the split a dev tool runs instead of
-// calibrating one.
+// Whether the prefill FFN's Neural Engine split may run: --disable-ane turns
+// it off, and Apple7 and 8 take it only at --ane-ffn-share; a given split a dev tool runs instead of a calibrated one.
 struct AneFfnSetting final {
   // The ANE takes the whole channel units nearest `share` of them
   // (ops::ane_ffn::nearestUnits), over chunks of `minimumRows` rows or more.
@@ -38,8 +37,7 @@ struct AneFfnSetting final {
   std::optional<Given> given;
 
   // The setting of a dev tool's --ane-ffn-share and --ane-ffn-minimum-rows:
-  // none calibrates the split, and a share of 0 runs the GPU alone. Throws
-  // for least rows without a share.
+  // none calibrates the split; a share of 0 runs the GPU alone. Throws for least rows without a share.
   [[nodiscard]] static AneFfnSetting fromGiven(std::optional<double> share, std::optional<uint32_t> minimumRows);
 };
 
@@ -60,6 +58,7 @@ struct AneFfnModel final {
   bool dense = false;
   // Why the split does not take them; empty when it does.
   std::string unsupported;
+  bool familyNeedsGivenShare = false;  // Apple7 and 8 take the split only at --ane-ffn-share.
   // Why this Mac cannot run the split (ane::unavailable), asked only of a
   // split that may run; none when it can.
   std::function<std::optional<std::string>()> unavailable;

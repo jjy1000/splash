@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **位置**: `/Users/jiangjianyan/jjy/普通开发项目文件夹/Splash/` (原 `Splash-main`, 2026-11-19 改名)。
 **上游**: https://github.com/incoai/splash — 上游 1.6.1 起硬性要求 GPU family ≥9 (M3+), 本机是 M2 Max (family 8)。
-**本 fork**: origin https://github.com/paperniuk/splash.git, 分支 `build-m1`, 降门槛让 Apple7/8 可跑。
+**本 fork**: 远端两个 —— `origin` = https://github.com/paperniuk/splash.git (**只读**: 本机凭据 jjy1000 对它 403 无写权限), `jjy` = https://github.com/jjy1000/splash.git (2026-11-21 由 paperniuk/splash fork 而来, **push 一律走 `jjy`**)。工作分支 `build-m1` (跟踪 `jjy/build-m1`), 降门槛让 Apple7/8 可跑。
 装机 `/Applications/Splash.app` (bundle id `io.github.paperniuk.splash-m1`), 用户数据 `~/Library/Application Support/Splash/`。
 
 ## 常用命令
@@ -19,6 +19,7 @@ make -j4 all                                  # → build/splash + build/splash.
 make check                                    # = check-source + check-native-engine + check-python + check-app
 make check-source                             # architecture-check + git diff --check
 make architecture-check                       # 五层依赖检查 (见下), 单独跑
+make check-native-engine                      # = check-native-cpu(跑) + check-native-metal(跑) + check-native-build(全部 native 目标只编译不跑)
 make test-engine test-engine-cpu test-engine-metal  # native 测试 (不需权重)
 make test-sanitizers test-sanitizers-metal    # TSAN 构建在 build/metal-tsan
 
@@ -27,15 +28,16 @@ make install test-real test-http-real MODEL=mlx-community/Qwen3.8-27B-4bit
 make release-check BASELINE=<保留的 build 检出>   # 发布闸门: 要求工作树 clean; 跑 test-real/verify-models/test-http-real + test-performance-real (ABBA 顺序比本 build 与 BASELINE, 并比权重图像, 见 dev/benchmarks/backend_regression.py)
 
 # 单个测试
-build/engine-tests/<name>                     # native 测试二进制 (定义于 dev/native.mk, 源在 dev/tests/engine/)
+build/engine-tests/<name>                     # native 测试二进制 (名定义在 dev/native.mk; 常见: engine / ragged-scheduler / memory-ledger / native-engine-loop / engine-sim / expert-store / ane-ffn-startup / runtime-status / weight-residency / fake-memory / timing-profile / gguf-preparation / kv-page-tier-host / draft-attention / engine-cache); metal 套件要 build/splash.metallib 在位
 swift test --package-path app                 # app 测试 (app/Tests)
 swift test --package-path app --filter <TestName>   # app 单测 (swift-testing 过滤)
 .venv/bin/python -m unittest dev.tests.tools.test_smoke_real   # python 单模块 (全量: make check-python)
+.venv/bin/python -m unittest dev.tests.server.test_request_contract -k http   # python 单用例
 # Python 测试就在被测物旁边: dev/tests/server, dev/tests/install, dev/tests/tools
 
 # 打包 (版本号每次递增 m1.N → m1.N+1, 旧 dmg 不删)
 make app                                      # = install-environment + all, 组装 Splash.app
-python3 dev/tools/package_app.py dmg --version 1.6.1-m1.5 --macos-min 26.4
+python3 dev/tools/package_app.py dmg --version 1.6.1-m1.6 --macos-min 26.4
 
 # Python lint: ruff, 配置在 dev/ruff.toml
 ```
@@ -43,8 +45,13 @@ python3 dev/tools/package_app.py dmg --version 1.6.1-m1.5 --macos-min 26.4
 打包坑: `dmg` 目标若 `dist/Splash-<version>.dmg` 已存在直接报错; 浅克隆先 `git fetch --unshallow --filter=blob:none origin` (build_number 用 `git rev-list --count`); Sparkle 二进制工件需手动播种到 `~/Library/Caches/org.swift.swiftpm/artifacts/`。上游还有一条 CLI 发布线 (`make package`/`package-bottle`/`package-check`, 产 tar.gz + Homebrew formula), 本 fork 只走桌面 app 线 (`package_app.py`), 别混。
 
 已清的存量债与遗留注意 (不要当成自己引入的回归):
-- ~~`make check-source` FAIL (budget 30105)~~ 已清: `dev/tools/check_architecture.py:229` 的 `ENGINE_LINE_BUDGET` 跟随上游提到 30594 (1.6.2 回搬后 runtime/engine 30592 行)。预算注释自述 "budget only goes down, unless the owner raises it" ⇒ 再提额是 owner 决策。
+- ~~`make check-source` FAIL (budget 30105)~~ 已清两次: `dev/tools/check_architecture.py:229` 的 `ENGINE_LINE_BUDGET` 先跟上游提到 30594 (1.6.2 回搬, runtime/engine 30592 行), 2026-11-22 A–D 上游修复集成再提至 **30605** (owner 批, 实际 +11)。预算注释自述 "budget only goes down, unless the owner raises it" ⇒ 再提额是 owner 决策。
 - `dev/tests/` 与 `app/Tests/` 里的断言若硬编码了 `en` locale 的数字格式 (如 "1.2K"), 在本机 `zh_CN` 下必红 —— 断言要 locale 无关 (用 `Format.count(...)` 现算, 别写字面量)。
+
+本机环境边界 (2026-11 实测, 改 `install/` `server/` `dev/tools/` 时会踩):
+- bash: Homebrew bash 5.3 的 readline 插入 COMPREPLY 候选时**不再加引号** (3.2 会加) ⇒ `install/completions/splash.bash` 用 `compopt -o filenames` (bash 4+) 兜底, 3.2 走 compgen 技巧。改补全必须 3.2 与 5.3 都验 (pty 实测, 一次 TAB 要到文件且不拆词)。
+- Python: 3.12–3.14 都在支持范围, 但 <3.14 在 HTTP/0.9 请求行后**仍读 header** (3.14 起跳过 ⇒ 服务端会阻塞到客户端超时) ⇒ 相关测试按 `sys.version_info < (3, 14)` 分支。
+- `make -p` 回显整个环境, shell 的 `_` 存的是本次会话**自己编码**的路径字节 (中文仓库路径是 GB18030 系 mojibake) ⇒ 解析 make 数据库要 `errors="replace"`。
 
 ## 架构 (五层, 依赖只能向下)
 
@@ -56,7 +63,7 @@ python3 dev/tools/package_app.py dmg --version 1.6.1-m1.5 --macos-min 26.4
 4. **ops** — `runtime/ops/`: 算子 + kernel 选择 (`LinearGguf`, `PagedAttention`, `Sampling`, `DraftSelector`, `AneFfn`)。
 5. **kernels** — `runtime/metal/` (ABI 在 `metal/abi/*.h`, host 与 `.metal` 共享 struct 并以 `static_assert` 锁字节布局; kernel 在 `metal/kernels/{prefill,decode,shared}/`) + `runtime/ane/` (Neural Engine prefill split, 私有 AppleNeuralEngine framework)。
 
-`server/` 内部: `server.py` 独占 HTTP 与启动 (唯一 route table); **每个 API 一个 dialect 模块** 持有其完整契约 (`dialects/openai.py` / `anthropic.py` / `responses.py` / `scoring.py`), dialect 之间禁互相 import; `serve_options.py` 只许 import 标准库 (launcher 在 `.venv` 存在前解析参数); server 以 `python -m server.server` 运行。生产禁用 stdlib steady clock 计时, runtime 一律用 `runtime/AwakeClock.hpp`。
+`server/` 内部: `server.py` 独占 HTTP 与启动 (唯一 route table); **每个 API 一个 dialect 模块** 持有其完整契约 (`dialects/openai.py` / `anthropic.py` / `responses.py` / `scoring.py`), dialect 之间禁互相 import; `serve_options.py` 只许 import 标准库 (launcher 在 `.venv` 存在前解析参数); server 以 `python -m server.server` 运行。生产禁用 stdlib steady clock 计时, runtime 一律用 `runtime/AwakeClock.hpp`。**quoted-token 安全不变量 (1.6.2)**: 消息渲染前必过 `prompt_tokenizer.quote()` —— 客户端字符串拼出 tokenizer added token 字面量时被哨兵引用, 渲染后 `unquoted()` 还原; `frontend.py` 与 `dialects/scoring.py` 的 quote→render→unquoted 顺序不能拆, 契约测试 `dev/tests/server/test_quoted_tokens.py`。
 
 `app/` = SwiftUI 6.2 / macOS 26.4+ (依赖 Sparkle 2.10.1 + SwiftTerm 1.20.0): `Server.swift`/`Runtime.swift` 拉起 `splash serve` 子进程, `WebPage.swift` 渲染聊天页, `Localization.swift` 是汉化查表。
 
@@ -67,6 +74,8 @@ python3 dev/tools/package_app.py dmg --version 1.6.1-m1.5 --macos-min 26.4
 ## 上游同步
 
 上游 = incoai/splash (1.6.1 起要求 GPU family ≥9, 本机 M2 Max = family 8)。本 fork 已含上游 1.6.1 merge (`49737356`) + 1.6.2 runtime 回搬 (`c2683cf`, +9.9% MoE / +15.7% dense decode)。同步上游时: 本地分支 `apple7-m1-kernels` / `m1-local` 与 `build-m1` 常年有等价提交 (合并多半是纯冲突), 且 `runtime/` 里的 Apple7/8 专用改写必须逐条挑着搬 —— 详见下方禁改项。
+
+上游 1.7.0 (tag, 2026-11-17) 的**不搬面**终判已定 (2026-11-20, **别重做这份分析**): **不搬** draft tree 整包 / prompt lookup / int8 GDN —— 官方 1.46× decode 全在 family ≥9 实测, 本机 family 8 无对应数据, 且 fork 平链 A/B 已否决 lookup (MoE 热中位 66.13 vs 71.45)。**可搬面已于 2026-11-22 落地 (随 m1.6)**: quoted-token 安全修复 (`server/tokenization.py` 1.6.2 版, frontend/scoring/constraints 同步带测试) + #772 interrupted syscall (`runtime/InterruptedCall.hpp` 包 `CacheDirectory.cpp` 6 处裸 syscall) + clean-stop KV 卫生 (`Cache.hpp` `closePersistentTier` + `Supervision.hpp` `kDrain{2'000}` + `RuntimeResources.mm` 排空 + `SlotFile::seal`) + hole-punch SSD 记账 (`SlotFile.cpp` `stored()` 失败逐 slot 补账); 其余两项经核实**不适用**: NaN 恢复在 int8 StateCodec 里 (fork 无此物), `--verify-rows all` 是上游 1.7.0 自己的树回归修复 (fork 已是 1.6.2 语义)。**仍欠**: 1.7.0 新文案 key (实测 3 条 Preferences help, 439 → 442, 非 443)。合并面已实测: 57 个冲突文件全被 fork 改过, 0 个纯上游补丁型 ⇒ `runtime/` 的 Apple7/8 改写必须逐条挑。
 
 ## Fork 特有不变量 (改前必读)
 
@@ -85,4 +94,6 @@ python3 dev/tools/package_app.py dmg --version 1.6.1-m1.5 --macos-min 26.4
 
 ## 版本历史
 
-`1.6.1-m1.1` M2 支持 (family 8 放行) → `m1.2` 汉化初版 → `m1.3` 汉化全量 + 禁升级 → `m1.4` launchOptions 加速 (SSD 前缀缓存 40× TTFT) → `m1.5` 汉化收口 (439 key 审计零孤儿零缺口 + tokens 译文 + 测试 locale 无关化 + Updates 死代码清理)。dmg 全部保留在 `dist/`。相关记忆: [[splash-m2-max-fork-build]]
+`1.6.1-m1.1` M2 支持 (family 8 放行) → `m1.2` 汉化初版 → `m1.3` 汉化全量 + 禁升级 → `m1.4` launchOptions 加速 (SSD 前缀缓存 40× TTFT) → `m1.5` 汉化收口 (439 key 审计零孤儿零缺口 + tokens 译文 + 测试 locale 无关化 + Updates 死代码清理) → 2026-11-21 存量债清: 原生测试套件补齐到 1.6.2 语义 + 预算解红 + 4 个环境性红修掉, `build-m1` 与 tag `1.6.1-m1.5` 已推 `jjy1000/splash` → `m1.6` (2026-11-22) 上游可搬面集成 (quoted-token 安全修复 + 3 项 correctness, 见「上游同步」; 验证台账: python 1665 全绿 / engine-cpu 全绿 / metal 8 关 / check-source 30605·30605), build 1777, **dmg-only 未提交**。dmg 全部保留在 `dist/` (m1.2/m1.3/m1.4 **没有 git 提交**, 只有 dmg 可回溯; m1.6 同状态待提交补 tag)。
+
+相关记忆: [[splash-fork-speed-tuning]] · [[upstream-1-7-0-integration-verdict]] · [[splash-fork-debt-cleanup-m1.5]]

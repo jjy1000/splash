@@ -200,16 +200,24 @@ struct EngineMemoryPolicy {
                : minimumWorkingSetMarginBytes;
   }
 
+  // The automatic budget leaves this share of the Mac's memory unwired: wired
+  // pages raise no pressure level, so the host rule cannot see them, and a
+  // raised wired limit had one engine wire 96% and panic after 91 s (#735).
+  static constexpr uint32_t unwiredFloorPercent = 10;
+
+  // The recommendation less the margin; automatically also no more than the Mac
+  // less the floor, which only an explicit `maximumMemoryBytes` passes, and a
+  // device reporting no memory (the CPU fake) keeps the margin.
   [[nodiscard]] static constexpr uint64_t
-  hardBudgetBytes(uint64_t recommendedWorkingSetBytes,
-                  uint64_t maximumMemoryBytes) noexcept {
+  hardBudgetBytes(uint64_t recommendedWorkingSetBytes, uint64_t maximumMemoryBytes,
+                  uint64_t physicalMemoryBytes) noexcept {
     const uint64_t margin = workingSetMarginBytes(recommendedWorkingSetBytes);
-    const uint64_t automatic = recommendedWorkingSetBytes > margin
-                                   ? recommendedWorkingSetBytes - margin
-                                   : 0;
-    return maximumMemoryBytes && maximumMemoryBytes < automatic
-               ? maximumMemoryBytes
-               : automatic;
+    const uint64_t automatic = recommendedWorkingSetBytes > margin ? recommendedWorkingSetBytes - margin : 0;
+    if (maximumMemoryBytes)
+      return std::min(maximumMemoryBytes, automatic);
+    return physicalMemoryBytes ? std::min(physicalMemoryBytes - physicalMemoryBytes / 100 * unwiredFloorPercent,
+                                          automatic)
+                               : automatic;
   }
 
   // A bounded host cushion, independent of the engine's Metal capacity.

@@ -30,12 +30,13 @@ uint32_t contextOf(const EngineMemoryPlanResult &result) {
 }
 
 // Why the split does not run on `model` as `setting` allows, whatever the
-// memory plan holds: off as given, or not taken by the model or this Mac; none
-// when it may run.
+// memory plan holds: off as given, or not taken by the model or this Mac; none when it may run.
 std::optional<std::pair<Kind, std::string>> notRunning(const AneFfnModel &model, const AneFfnSetting &setting) {
   if (!model.dense) return std::pair{Kind::Unsupported, std::string("the target's FFN layers are not all dense")};
   if (!setting.enabled) return std::pair{Kind::Off, std::string("as given")};
   if (!model.unsupported.empty()) return std::pair{Kind::Unsupported, model.unsupported};
+  if (model.familyNeedsGivenShare && !setting.given)
+    return std::pair{Kind::Off, std::string("this Mac's GPU family takes the split only at a given share (--ane-ffn-share)")};
   if (std::optional<std::string> reason = model.unavailable()) return std::pair{Kind::Unsupported, std::move(*reason)};
   return std::nullopt;
 }

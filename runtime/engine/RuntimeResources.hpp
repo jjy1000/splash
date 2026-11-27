@@ -168,9 +168,8 @@ struct RuntimeResourcesConfig {
   // where an int8-activation path takes them, or keep every activation bf16
   // (ops::Int8Activations), for the life of the engine (ops::ExecutionPlans).
   ops::Int8Activations int8Activations = ops::Int8Activations::On;
-  // The prefill FFN's Neural Engine split (startAneFfn): off with
-  // --disable-ane, and a benchmark round runs the split of the first so that
-  // rounds repeat one another.
+  // The prefill FFN's Neural Engine split (startAneFfn): off with --disable-ane,
+  // Apple7 and 8 off until a share; a benchmark round runs the first split, so rounds repeat one another.
   AneFfnSetting aneFfn;
   // A relaunch's context (--relaunch-context): the context the server's
   // first engine served, which the server passes to its relaunches. The

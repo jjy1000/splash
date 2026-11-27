@@ -47,7 +47,7 @@ public:
   // Retires the handoff and waits at most one bound for the agent to report
   // the jobs it started. A job it never reports keeps what it references
   // itself: the Neural Engine's requests hold the surfaces they read and
-  // write.
+  // write. Whoever unloads what ran them waits first (drain()), not this.
   ~Handoff();
   Handoff(const Handoff &) = delete;
   Handoff &operator=(const Handoff &) = delete;
@@ -74,6 +74,14 @@ public:
   // jobs, and waits at most one bound for the agent to report those it
   // started.
   void cancel(std::string reason);
+  // The handoff ends for good, as the end of a split that ran it does:
+  // retires with `reason` unless retired, forgets the jobs of the command
+  // being encoded, and waits up to `limit` for the agent to report every job
+  // it started, so that none of them still runs when what ran them goes.
+  // Returns whether it has reported them all: a job it never reports keeps
+  // what it references itself, and what ran it then has to stay for the
+  // process's end.
+  [[nodiscard]] bool drain(std::string reason, AwakeClock::duration limit);
   // Retires with `reason` unless already retired.
   void retire(std::string reason);
 

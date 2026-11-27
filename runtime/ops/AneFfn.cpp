@@ -69,6 +69,22 @@ constexpr auto kProgramLimit = std::chrono::seconds(120);
 // Mac still finishes, and one that stopped answering stops the split instead
 // of holding the engine longer.
 constexpr auto kReloadLimit = std::chrono::seconds(10);
+// How many of a slot's evaluations a command queues at once (commit()): the
+// service failed one of the 128 of a 64-layer model's two chunks queued at
+// once (an M1 Max, macOS 26.6), and each later one starts as the one that
+// many before it finishes, which the slot's event tells.
+constexpr size_t kQueued = 32;
+// How long the end of the split gives the Neural Engine to report the
+// evaluations it started before their program is unloaded (Handoff::drain),
+// and with them the one a burst waits on: what the kStop a server allows an
+// engine to stop in (supervision) leaves after the stop's flush and drain
+// (supervision::kFlush, kDrain) and the handoff's last wait (kHandoffBound),
+// which follows this one when a job never reports, with that wait to spare.
+// A burst is a slot's kQueued evaluations of 10-60 ms each, which a pair's
+// two slots run beside one another.
+constexpr auto kEndLimit = supervision::kStop - supervision::kFlush - supervision::kDrain - 2 * kHandoffBound;
+static_assert(supervision::kFlush + supervision::kDrain + kEndLimit + kHandoffBound < supervision::kStop);
+static_assert(kEndLimit > kHandoffBound);
 
 // The GPU's channels of `intermediate` with the ANE taking `aneUnits`.
 uint32_t gpuChannels(uint32_t intermediate, uint32_t aneUnits) {
@@ -664,19 +680,38 @@ void AneFfn::encode(metal::CommandGraph &graph, uint32_t layer, const PrefillFfn
 }
 
 AneFfn::~AneFfn() {
-  std::lock_guard lock(lifeline_->mutex);
-  lifeline_->split = nullptr;
+  {
+    std::lock_guard lock(lifeline_->mutex);
+    lifeline_->split = nullptr;
+  }
+  // How the split ends, whatever tore its engine down: a model change, a stop
+  // signal, a failure, or the process's own end. The evaluations the Neural
+  // Engine started report before what they ran on goes: drain() meets every
+  // wait they have left, and their program is unloaded only once they have
+  // all reported. One that has not by the end of kEndLimit is left loaded,
+  // with everything it reads and writes, for the process's end to reclaim,
+  // as after SIGKILL: unloading it under work the service has not reported
+  // takes the client's model away while the service still runs its
+  // procedures. That exposure is real: a split was torn down under an
+  // in-flight 47K-token prefill on an M2 Max, GPU family 8, on 2026-11-25,
+  // minutes before that Mac reset without a panic log.
+  try {
+    if (handoff_.drain("the split ended", kEndLimit)) return;
+  } catch (...) {
+  }
+  program_->leave();
+  // The evaluations the service has not reported still read the surfaces of
+  // memory_ and the bindings of evaluations_: they stay with the program.
+  try {
+    (void)new Remainder{std::move(memory_), std::move(evaluations_), std::move(program_)};
+  } catch (...) {
+  }
 }
 
 metal::CommandTicket AneFfn::commit(const metal::CommandGraph &graph, metal::CommandCompletion completion) {
   if (std::ranges::any_of(pending_, [](const std::optional<Pending> &pending) { return pending.has_value(); }))
     throw std::logic_error("ANE FFN split committed with a join left to settle");
   const std::vector<Job> jobs = std::exchange(jobs_, {});
-  // The service failed one of the 128 evaluations of a 64-layer model's two
-  // chunks queued at once (an M1 Max, macOS 26.6). A slot's first kQueued are
-  // queued here, and each later one as the one that many before it finishes,
-  // which the slot's event tells.
-  constexpr size_t kQueued = 32;
   std::array<std::vector<uint64_t>, kSlots> done;
   for (const Job &job : jobs) {
     std::vector<uint64_t> &before = done[job.slot];

@@ -357,6 +357,39 @@ void cancels(MetalBackend &backend) {
   std::cout << "PASS cancel() and the destructor return within the bound\n";
 }
 
+// drain() waits up to its limit for the agent's reports and says whether every job came: true once they all have,
+// false for a job it never reports, whose program then stays for the process's end.
+void drains(MetalBackend &backend) {
+  const MetalBuffer markers = zeroed(backend);
+  const auto queued = [&](ane::Handoff &handoff, Agent &agent) {
+    for (uint32_t job = 0; job < kLayers; ++job) {
+      const uint64_t ready = handoff.next(), done = handoff.next();
+      handoff.queue(ready, done, agent.start());
+    }
+  };
+  {
+    ane::Handoff handoff(backend, kBound);
+    Agent agent(Behaviour::Succeed, kLayers, markers);
+    queued(handoff, agent);
+    require(handoff.drain("the split ended", 2 * kBound) && agent.reported() == kLayers && handoff.idle() &&
+                handoff.retired() && handoff.reason() == "the split ended",
+            "drain() did not wait out a command's reports");
+  }
+  {
+    ane::Handoff handoff(backend, kBound);
+    Agent agent(Behaviour::Never, 1, markers);
+    queued(handoff, agent);
+    const auto start = AwakeClock::now();
+    const bool drained = handoff.drain("the split ended", 2 * kBound);
+    const double elapsed = milliseconds(AwakeClock::now() - start);
+    require(!drained && !handoff.idle() && elapsed >= 0.9 * milliseconds(2 * kBound) &&
+                elapsed < milliseconds(2 * kBound + kSlack),
+            std::string("drain() of a job never reported returned ") + (drained ? "true" : "false") + " in " +
+                std::to_string(elapsed) + " ms");
+  }
+  std::cout << "PASS drain() waits up to its limit and says whether every job reported\n";
+}
+
 // A shared event never decreases: the CPU and the GPU signalling below its value leave it there, and a GPU wait on a
 // value it has passed completes at once.
 void eventsNeverDecrease(MetalBackend &backend) {
@@ -399,6 +432,7 @@ int main(int argc, const char *argv[]) {
       }
       times(backend);
       cancels(backend);
+      drains(backend);
     } catch (const std::exception &error) {
       std::cout << "FAIL " << error.what() << '\n';
       return 1;

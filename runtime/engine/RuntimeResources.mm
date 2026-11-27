@@ -736,7 +736,8 @@ RuntimeResources::create(const RuntimeResourcesConfig &config,
   const kv::SlotFormat kvFormat(kvLayout);
   const uint64_t kvSlotBytes = model::SlotFile::slotBytesFor(kvFormat.payloadBytes());
   const uint64_t hardBudgetBytes = EngineMemoryPolicy::hardBudgetBytes(
-      device.recommendedMaxWorkingSetBytes, config.maximumMemoryBytes);
+      device.recommendedMaxWorkingSetBytes, config.maximumMemoryBytes,
+      device.physicalMemoryBytes);
   if (config.maximumMemoryBytes > hardBudgetBytes)
     logLine("--max-memory ignored: its ", gibibytes(config.maximumMemoryBytes), " exceed this Mac's Metal budget of ",
             gibibytes(hardBudgetBytes), ", which it can only lower.");
@@ -1383,9 +1384,11 @@ bool RuntimeResources::closePersistentCache() {
   if (!persistentCache_.directory)
     return true;
   stopProbation();
-  cache_->relabelStates();
-  // Each file runs its operations in order: the writes and labels submitted
-  // before land first.
+  // Each file runs its operations in order, a freed slot's punch, which clears
+  // its record, first; no copy goes, and no punch starts, past kDrain.
+  const auto drainEnd = AwakeClock::now() + supervision::kDrain;
+  cache_->closePersistentTier(drainEnd);
+  persistentCache_.kv->seal(drainEnd);
   const auto kv = persistentCache_.kv->synchronize({});
   const auto states = persistentCache_.states->synchronize({});
   const bool kvSynchronized = kv->wait();
@@ -1511,6 +1514,7 @@ AneFfnModel aneFfnModel(metal::MetalBackend &backend, const model::LoadedModel &
     return model;
   }
   model.unavailable = [] { return ane::unavailable(); };
+  model.familyNeedsGivenShare = backend.capabilities().appleGpuFamily < 9;  // Apple7 and 8: a given share only.
   model.units = ops::AneFfn::units(*layers);
   model.plannedBytes = [layers](uint32_t aneUnits, bool pairs) {
     return ops::AneFfn::plannedBytes(*layers, aneUnits, pairs);

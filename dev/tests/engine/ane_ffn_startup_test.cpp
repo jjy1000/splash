@@ -94,6 +94,8 @@ ChunkTimings timedChunks(double most) {
 struct Fake {
   bool dense = true;
   std::string unsupported;
+  // Whether this Mac's GPU family takes the split only at a given share.
+  bool familyNeedsGivenShare = false;
   std::optional<std::string> unavailable;
   uint64_t unitBytes = 256 * kMiB;
   std::function<Timings()> time = measured;
@@ -133,6 +135,7 @@ struct Fake {
     AneFfnModel result;
     result.dense = dense;
     result.unsupported = unsupported;
+    result.familyNeedsGivenShare = familyNeedsGivenShare;
     result.unavailable = [this] {
       ++asked;
       return unavailable;
@@ -818,12 +821,35 @@ void testGivenShare() {
           "least rows without a share were taken");
 }
 
+// A Mac whose GPU family takes the split only at a given share (this fork's private Neural Engine path on Apple7 and
+// 8) leaves the GPU alone until one is given: nothing is timed or prepared, and the line says which flag runs it. A
+// given share runs the split there as on any other Mac.
+void testFamilyGate() {
+  Fake fake;
+  fake.familyNeedsGivenShare = true;
+  Started started = start(fake);
+  require(started.start.outcome.kind == Kind::Off && nothingStarted(fake, started) && !fake.asked &&
+              started.start.outcome.context == contextWith(0) &&
+              started.start.outcome.contextWithout == contextWith(0) &&
+              line(started.log, "The GPU runs the prefill FFN alone, this Mac's GPU family takes the split only at a "
+                                 "given share (--ane-ffn-share)."),
+          "a Mac that takes the split only at a given share calibrated one: " + started.log);
+  fake = {};
+  fake.familyNeedsGivenShare = true;
+  started = start(fake, AneFfnSetting::fromGiven(0.4, std::nullopt));
+  require(started.start.outcome.kind == Kind::Split && !fake.timings && fake.prepared && started.start.plan &&
+              started.start.plan->breakdown().aneFfnBytes == fake.bytes(fake.prepared->first) &&
+              has(started.log, "Neural Engine FFN split at the given share 0.41 for chunks of"),
+          "a given share did not run the split on a Mac that needs one: " + started.log);
+}
+
 } // namespace
 
 int main() {
   try {
     testOff();
     testUnsupported();
+    testFamilyGate();
     testRefusedContext();
     testRefusedAutomatic();
     testRefusalIsArithmetic();

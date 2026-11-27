@@ -97,7 +97,8 @@ public:
   Program(std::string_view mil, std::span<const uint8_t> weights, Limits limits,
           const std::filesystem::path &cache = cacheDirectory());
   // Unloads the program as unload() does, without throwing: an unload whose
-  // wait the limits end stays queued, and the service runs it in turn.
+  // wait the limits end stays queued, and the service runs it in turn; a
+  // program leave() left loaded stays loaded.
   ~Program();
   Program(const Program &) = delete;
   Program &operator=(const Program &) = delete;
@@ -135,8 +136,17 @@ public:
 
   // Releases the loaded program, whose compilation the service keeps; nothing
   // if it is not loaded. Waits under `limits`, which the destructor's unload
-  // keeps, as it keeps load()'s. No evaluation may be in flight.
+  // keeps, as it keeps load()'s. No evaluation may be in flight: one given up
+  // with evaluations the service has not reported is left for the process's
+  // end instead (leave()), which nothing then unloads.
   void unload(Limits limits);
+  // Leaves the program to the process's end: the service keeps it loaded,
+  // and what its evaluations read and write stays, for the OS and the driver
+  // to reclaim, as after SIGKILL. unload() and the destructor's unload then
+  // do nothing. For a program given up with evaluations the service has not
+  // reported: unloading it under them takes the client's model away while
+  // the service still runs its procedures.
+  void leave() noexcept;
   // Loads the program from the compilation the service kept, under `limits`;
   // nothing if it is loaded. Never compiles: throws "not compiled" if the
   // service no longer holds the compilation, and throws, leaving the program

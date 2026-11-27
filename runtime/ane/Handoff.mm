@@ -208,11 +208,15 @@ std::optional<AwakeClock::duration> Handoff::finish() {
 }
 
 void Handoff::cancel(std::string reason) {
+  (void)drain(std::move(reason), state_->bound);
+}
+
+bool Handoff::drain(std::string reason, AwakeClock::duration limit) {
   State &state = *state_;
   std::unique_lock lock(state.mutex);
   state.retire(std::move(reason));
   state.jobs.clear();
-  state.changed.wait_until(lock, AwakeClock::now() + state.bound, [&] { return state.outstanding.empty(); });
+  return state.changed.wait_until(lock, AwakeClock::now() + limit, [&] { return state.outstanding.empty(); });
 }
 
 void Handoff::retire(std::string reason) {

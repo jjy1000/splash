@@ -279,19 +279,49 @@ void testReservesAreTheModelConstants() {
 }
 
 void testHardBudgetBoundaries() {
-  require(EngineMemoryPolicy::hardBudgetBytes(12 * kGiB, 0) == 11 * kGiB &&
-              EngineMemoryPolicy::hardBudgetBytes(12 * kGiB, 8 * kGiB) ==
+  require(EngineMemoryPolicy::hardBudgetBytes(12 * kGiB, 0, 16 * kGiB) == 11 * kGiB &&
+              EngineMemoryPolicy::hardBudgetBytes(12 * kGiB, 8 * kGiB, 16 * kGiB) ==
                   8 * kGiB &&
-              EngineMemoryPolicy::hardBudgetBytes(12 * kGiB, 16 * kGiB) ==
+              EngineMemoryPolicy::hardBudgetBytes(12 * kGiB, 16 * kGiB, 16 * kGiB) ==
                   11 * kGiB,
           "preflight ceiling disagrees with automatic or explicit policy");
-  require(EngineMemoryPolicy::hardBudgetBytes(0, 0) == 0 &&
-              EngineMemoryPolicy::hardBudgetBytes(kGiB, 1) == 0,
+  require(EngineMemoryPolicy::hardBudgetBytes(0, 0, 0) == 0 &&
+              EngineMemoryPolicy::hardBudgetBytes(kGiB, 1, 16 * kGiB) == 0,
           "insufficient working set underflowed the preflight ceiling");
   constexpr uint64_t maximum = std::numeric_limits<uint64_t>::max();
-  require(EngineMemoryPolicy::hardBudgetBytes(maximum, maximum) ==
+  require(EngineMemoryPolicy::hardBudgetBytes(maximum, maximum, maximum) ==
               maximum - EngineMemoryPolicy::workingSetMarginBytes(maximum),
           "maximum working set overflowed the preflight ceiling");
+}
+
+// A recommendation raised past 90% of the Mac's memory (iogpu.wired_limit_mb,
+// #735's 124,518 MiB on a 128 GB M5 Max) leaves the automatic budget at the
+// Mac's memory less a tenth; an explicit --max-memory is the user's, capped by
+// the recommendation alone. On the Macs measured (recommendations as Metal
+// reports them at their default wired limit), nothing changes: the budget is
+// the recommendation less its margin, which is what kept every panic report's
+// `memoryPressure: false` invisible to the host's pressure rule.
+void testTheAutomaticBudgetLeavesATenthUnwired() {
+  constexpr uint64_t memory = 128 * kGiB, raised = 124'518ULL << 20;
+  const uint64_t recommended = raised - EngineMemoryPolicy::workingSetMarginBytes(raised);
+  require(EngineMemoryPolicy::hardBudgetBytes(raised, 0, memory) == memory - memory / 100 * 10,
+          "the automatic budget of a Mac with a raised wired limit left less than a tenth of its memory unwired: " +
+              std::to_string(EngineMemoryPolicy::hardBudgetBytes(raised, 0, memory)));
+  require(EngineMemoryPolicy::hardBudgetBytes(raised, 120 * kGiB, memory) == recommended &&
+              EngineMemoryPolicy::hardBudgetBytes(raised, 116 * kGiB, memory) == 116 * kGiB,
+          "an explicit --max-memory was held to the unwired floor, or past the recommendation");
+  // The fork's own target, an M2 Max 64 GB: Metal recommends 75% of its
+  // memory (49,152 MiB), so the floor does not bind and the automatic budget
+  // stays the recommendation less its margin. What the floor changes here is
+  // a start whose recommendation reaches past the tenth, which is what a
+  // raised limit on this Mac would give.
+  constexpr uint64_t m2Memory = 64 * kGiB, m2Recommended = 49'152ULL << 20;
+  require(EngineMemoryPolicy::hardBudgetBytes(m2Recommended, 0, m2Memory) ==
+              m2Recommended - EngineMemoryPolicy::workingSetMarginBytes(m2Recommended),
+          "the automatic budget of an M2 Max 64 GB at its default limit moved off the recommendation's margin");
+  constexpr uint64_t m2Raised = 60 * kGiB;
+  require(EngineMemoryPolicy::hardBudgetBytes(m2Raised, 0, m2Memory) == m2Memory - m2Memory / 100 * 10,
+          "the automatic budget of an M2 Max 64 GB with a raised limit left less than a tenth unwired");
 }
 
 void testModelProvidedKvGeometry() {
@@ -403,7 +433,7 @@ constexpr Mac kStudio{"M5 Max 36 GB", 36 * kGiB, 30'150'672'384, 32 * kGiB};
 constexpr Mac kM5Pro{"M5 Pro 64 GB", 64 * kGiB, 55'662'788'608, 32 * kGiB};
 constexpr Mac kMacs[] = {kM6, kStudio, kM5Pro};
 
-uint64_t hardBudget(const Mac &mac) { return EngineMemoryPolicy::hardBudgetBytes(mac.workingSet, 0); }
+uint64_t hardBudget(const Mac &mac) { return EngineMemoryPolicy::hardBudgetBytes(mac.workingSet, 0, mac.memory); }
 
 DeviceCapabilities deviceOf(const Mac &mac) {
   DeviceCapabilities result = device();
@@ -982,7 +1012,7 @@ void testSecondStagingBufferOnlyWhereFree() {
   require(bound.stagingBuffers == 1 && bound.readerBytes() == bound.hotTargetBytes,
           "the M6 at a 256K-token context staged a second buffer in the table's share");
   StreamedMemoryInputs capped = kFlashNext.inputs(kM5Pro);
-  capped.hardBudgetBytes = EngineMemoryPolicy::hardBudgetBytes(kM5Pro.workingSet, 44 * kGiB);
+  capped.hardBudgetBytes = EngineMemoryPolicy::hardBudgetBytes(kM5Pro.workingSet, 44 * kGiB, kM5Pro.memory);
   const StreamedMemoryPlan whole = requirePlan(capped);
   require(!whole.expertBytes && whole.tableBytes == kFlashNextTableShare && whole.spill.stagingBuffers == 2 &&
               whole.spill.readerBytes() > whole.spill.hotTargetBytes,
@@ -1203,6 +1233,7 @@ int main() {
     testStreamedTableIsBudgeted();
     testReservesAreTheModelConstants();
     testHardBudgetBoundaries();
+    testTheAutomaticBudgetLeavesATenthUnwired();
     testModelProvidedKvGeometry();
     testWindowedKvCostsSlimPages();
     testExtentSizeFollowsThePool();

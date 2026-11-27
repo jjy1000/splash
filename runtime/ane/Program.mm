@@ -489,6 +489,9 @@ struct Program::Impl {
   std::vector<Procedure> procedures;
   // Changed only on the service's queue.
   std::atomic<bool> loaded = false;
+  // Set by leave(): the service keeps the model loaded for the process's end,
+  // with what its evaluations read and write, and no unload runs.
+  std::atomic<bool> left = false;
 #ifdef SPLASH_ANE_INSTRUMENTATION
   ProgramInstrumentation::Faults faults;
   std::atomic<uint64_t> enqueues = 0;
@@ -593,6 +596,9 @@ std::vector<Procedure> Program::Impl::describe() {
 }
 
 void Program::Impl::unload() {
+  // A program leave() left loaded stays loaded: the evaluations the service
+  // has not reported still read and write its surfaces.
+  if (left) return;
   guarded("unload", [&] {
     NSError *error = nil;
     if (![api.client unloadModel:model options:@{} qos:kQos error:&error]) fail("unload", error);
@@ -617,6 +623,12 @@ Program::Program(std::string_view mil, std::span<const uint8_t> weights, Limits 
             [](Impl *impl) {
               dispatch_async(impl->api.queue, ^{
                 @autoreleasepool {
+                  // A program leave() left loaded keeps its state: the service
+                  // still holds the model its evaluations run, and deleting
+                  // the state would release the model under them. One state
+                  // leaks per abandoned program, reclaimed at the process's
+                  // end, as after SIGKILL.
+                  if (impl->left) return;
                   delete impl;
                 }
               });
@@ -712,7 +724,7 @@ void Program::enqueue(const Binding &binding, const metal::SharedEvent &event, u
 #endif
   if (!binding.state_ || binding.state_->program.lock() != impl_)
     throw std::invalid_argument("ANE program given another program's binding");
-  if (!impl_->loaded) throw std::runtime_error("ANE program is not loaded");
+  if (!impl_->loaded || impl_->left) throw std::runtime_error("ANE program is not loaded");
   const Binding::State &bound = *binding.state_;
   const Api &api = impl_->api;
   @autoreleasepool {
@@ -798,9 +810,11 @@ void Program::enqueue(const Binding &binding, const metal::SharedEvent &event, u
 void Program::unload(Limits limits) {
   limits_ = std::move(limits);
   runOnQueue(impl_->api, limits_, [impl = impl_] {
-    if (impl->loaded) impl->unload();
+    if (impl->loaded && !impl->left) impl->unload();
   });
 }
+
+void Program::leave() noexcept { impl_->left = true; }
 
 void Program::load(Limits limits) {
   limits_ = std::move(limits);

@@ -799,7 +799,7 @@ void testCleanStopRecordsRecency() {
   again.push_back(7);
   require(process.cache.lookup(again, {}).state.has_value(), "the first point was not found");
   require(labelled()[first] < labelled()[second], "a use relabelled a copy before the stop");
-  process.cache.relabelStates();
+  process.cache.closePersistentTier();
   require(labelled()[first] > labelled()[second], "the clean stop did not record the newest use");
 }
 

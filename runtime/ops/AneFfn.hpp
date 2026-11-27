@@ -77,7 +77,12 @@ public:
   enum class Mode : uint8_t { Single, Pair, Fallback };
   AneFfn(metal::MetalBackend &backend, const Linear &linear, std::span<const SwiGluProjections> layers,
          uint32_t aneUnits, std::function<bool()> interrupted, Mode mode);
-  // Ends what the event's notifications share with the split (commit()).
+  // Ends what the event's notifications share with the split (commit()), and
+  // the split itself: the evaluations the Neural Engine started report before
+  // their program is unloaded, and one that has not by the end of the wait
+  // keeps its program and memory for the process's end (ane::Program::leave).
+  // Every path that tears an engine down ends here: a model change, a stop
+  // signal, a failure, or the process's own end.
   ~AneFfn();
   AneFfn(const AneFfn &) = delete;
   AneFfn &operator=(const AneFfn &) = delete;
@@ -281,6 +286,14 @@ private:
   struct Job final {
     uint32_t evaluation, slot, binding;
     uint64_t ready, done;
+  };
+  // What a split keeps for the process's end when drain() times out: the
+  // surfaces its evaluations read and write, the bindings they run on, and
+  // the program (ane::Program::leave). Never destroyed.
+  struct Remainder final {
+    Memory memory;
+    std::vector<Evaluation> evaluations;
+    std::unique_ptr<ane::Program> program;
   };
 
   // The split with a function of each of `functionRows` rows, ascending.
