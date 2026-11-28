@@ -229,7 +229,9 @@ NOTE_ALLOWANCE: dict[str, int] = {
 # 30,605 -> 30,621 (owner, 2026-11-25): +15 for the memory guards against the
 # host panics (#735's tenth left unwired, #758's host pass over a refused
 # start) and +14 already uncommitted from the m1.6 upstream intake.
-ENGINE_LINE_BUDGET = 30_621
+# 30,621 -> 30,720 (owner, 2026-11-28): upstream 1.7.3's window tails (#842):
+# Cache::releaseTails and the trimmed refill's floor, KvCache::tailPins.
+ENGINE_LINE_BUDGET = 30_720
 C_LIKE_SUFFIXES = SOURCE_SUFFIXES | {".swift"}
 HASH_COMMENT_SUFFIXES = {"", ".sh", ".bash", ".fish", ".mk", ".yml", ".yaml", ".toml"}
 C_LIKE_COMMENT = re.compile(
