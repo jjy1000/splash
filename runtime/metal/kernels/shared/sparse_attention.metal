@@ -258,6 +258,11 @@ SGF_SPARSE_VERIFY_SPLIT(verify_attention_q8_sparse_sgf_kv2_g12, 2, 12, int8_t)
 SGF_SPARSE_VERIFY_SPLIT(verify_attention_bf16_sparse_sgf_kv2_g12, 2, 12, bfloat)
 SGF_SPARSE_VERIFY_LOCATED_SPLIT(verify_attention_q8_sparse_located_sgf_kv2_g12, 2, 12, int8_t)
 SGF_SPARSE_VERIFY_LOCATED_SPLIT(verify_attention_bf16_sparse_located_sgf_kv2_g12, 2, 12, bfloat)
+// Qwen4-35B-A3B's group of eight over the same two KV heads.
+SGF_SPARSE_VERIFY_SPLIT(verify_attention_q8_sparse_sgf_kv2_g8, 2, 8, int8_t)
+SGF_SPARSE_VERIFY_SPLIT(verify_attention_bf16_sparse_sgf_kv2_g8, 2, 8, bfloat)
+SGF_SPARSE_VERIFY_LOCATED_SPLIT(verify_attention_q8_sparse_located_sgf_kv2_g8, 2, 8, int8_t)
+SGF_SPARSE_VERIFY_LOCATED_SPLIT(verify_attention_bf16_sparse_located_sgf_kv2_g8, 2, 8, bfloat)
 #undef SGF_SPARSE_VERIFY_LOCATED_SPLIT
 #undef SGF_SPARSE_VERIFY_SPLIT
 #undef SGF_SPARSE_VERIFY_SPLIT_BODY
@@ -361,6 +366,9 @@ SPARSE_PREFILL_SPLIT(prefill_attention_bf16_sparse_kv2_g8, 2, 8, 256, bfloat)
   }
 SGF_SPARSE_PREFILL_SPLIT(prefill_attention_q8_sparse_sgf_kv2_g12, 2, 12, int8_t)
 SGF_SPARSE_PREFILL_SPLIT(prefill_attention_bf16_sparse_sgf_kv2_g12, 2, 12, bfloat)
+// Qwen4-35B-A3B's group of eight over the same two KV heads.
+SGF_SPARSE_PREFILL_SPLIT(prefill_attention_q8_sparse_sgf_kv2_g8, 2, 8, int8_t)
+SGF_SPARSE_PREFILL_SPLIT(prefill_attention_bf16_sparse_sgf_kv2_g8, 2, 8, bfloat)
 #undef SGF_SPARSE_PREFILL_SPLIT
 
 #define SPARSE_PREFILL_REDUCE(Name, Heads, Group, HeadDim)                     \
