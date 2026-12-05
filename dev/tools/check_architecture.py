@@ -231,7 +231,9 @@ NOTE_ALLOWANCE: dict[str, int] = {
 # start) and +14 already uncommitted from the m1.6 upstream intake.
 # 30,621 -> 30,720 (owner, 2026-11-28): upstream 1.7.3's window tails (#842):
 # Cache::releaseTails and the trimmed refill's floor, KvCache::tailPins.
-ENGINE_LINE_BUDGET = 30_720
+# 30,720 -> 30,741 (owner, 2026-12-05): upstream 1.7.6's hot-cache target
+# growth (StreamedMemoryPlan's growHotTarget), +21 with the qwen4 intake.
+ENGINE_LINE_BUDGET = 30_741
 C_LIKE_SUFFIXES = SOURCE_SUFFIXES | {".swift"}
 HASH_COMMENT_SUFFIXES = {"", ".sh", ".bash", ".fish", ".mk", ".yml", ".yaml", ".toml"}
 C_LIKE_COMMENT = re.compile(

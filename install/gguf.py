@@ -161,6 +161,10 @@ QWEN35_PATTERN = (
     r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+|\p{N}"
     r"| ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+"
 )
+# The qwen4 profile: Qwen3.5's vocabulary, merges and pattern, as Qwen4's
+# tiktoken tokenizer splits and merges text and its tokenizer-compat
+# tokenizer.json states: no normalizer, and a piece the vocabulary holds whole
+# taken as that token (ignore_merges).
 # The flint profile, as Flint's own tokenizer.json splits text before its
 # byte-level BPE, without a normalizer: digits in runs of up to three, runs
 # of Han, hiragana and katakana, then o200k's pattern.
@@ -175,10 +179,12 @@ FLINT_PATTERNS = (
 )
 # Each GGUF tokenizer profile (tokenizer.ggml.pre) Splash derives a tokenizer
 # for: the patterns that split text, each isolating its matches, in order,
-# and whether text is NFC-normalized before them.
+# and whether text is NFC-normalized before them, and whether a piece the
+# vocabulary holds whole is taken as that token (ignore_merges).
 TOKENIZER_PROFILES = {
-    "qwen35": ((QWEN35_PATTERN,), True),
-    "flint": (FLINT_PATTERNS, False),
+    "qwen35": ((QWEN35_PATTERN,), True, False),
+    "qwen4": ((QWEN35_PATTERN,), False, True),
+    "flint": (FLINT_PATTERNS, False, False),
 }
 # The GGUF token types (llama_token_type) a byte-level BPE vocabulary uses:
 # control tokens are special added tokens, user-defined ones added tokens
@@ -222,7 +228,7 @@ def tokenizer_files(metadata):
             "unsupported GGUF tokenizer profile; expected gpt2/"
             + " or gpt2/".join(TOKENIZER_PROFILES)
         )
-    patterns, nfc = profile
+    patterns, nfc, ignore_merges = profile
     tokens = metadata.require("tokenizer.ggml.tokens", list)
     types = metadata.require("tokenizer.ggml.token_type", list)
     merges = metadata.require("tokenizer.ggml.merges", list)
@@ -250,7 +256,11 @@ def tokenizer_files(metadata):
             raise ModelError("GGUF automatic BOS/EOS insertion is unsupported: " + key)
     try:
         backend = Tokenizer(
-            token_models.BPE({t: i for i, t in enumerate(tokens)}, pairs)
+            token_models.BPE(
+                {t: i for i, t in enumerate(tokens)},
+                pairs,
+                ignore_merges=ignore_merges,
+            )
         )
     except Exception as error:
         raise ModelError("invalid GGUF BPE vocabulary or merges") from error

@@ -120,9 +120,10 @@ void run(MetalBackend &backend, CommandGraph &graph) {
   static_cast<void>(backend.submitCommandAsync(graph.dispatches()).wait());
 }
 
-// Flash-Next's mix: HYPER_CONNECTION_MAXIMUM_STREAMS streams of HYPER_CONNECTION_NORM_HIDDEN
-// values, the hyper-connections' low rank of 320.
-constexpr uint32_t kHidden = HYPER_CONNECTION_NORM_HIDDEN, kStreams = HYPER_CONNECTION_MAXIMUM_STREAMS, kRank = 320;
+// Flash-Next's mix: HYPER_CONNECTION_MAXIMUM_STREAMS streams of 2560 values
+// (a compiled width of HYPER_CONNECTION_NORM_WIDTHS), the hyper-connections'
+// low rank of 320.
+constexpr uint32_t kHidden = 2560, kStreams = HYPER_CONNECTION_MAXIMUM_STREAMS, kRank = 320;
 
 void hyperTest(MetalBackend &backend) {
   std::mt19937 rng(7);
@@ -326,7 +327,8 @@ void hyperNormKernelsTest(MetalBackend &backend, bool exact) {
   for (const uint32_t rows : {1u, 3u, 8u, 16u, 24u, 32u, 64u, 65u, 128u, 136u, 256u, 512u}) {
     // addNorm's kernel, and the other one on the same rows.
     const bool quarters = rows <= HYPER_CONNECTION_NORM_QUARTER_ROWS;
-    const std::string other = quarters ? "hyper_connection_norm_loaded" : "hyper_connection_norm_quarters";
+    const std::string other =
+        (quarters ? "hyper_connection_norm_loaded_" : "hyper_connection_norm_quarters_") + std::to_string(hidden);
     const uint32_t otherThreads = quarters ? HYPER_CONNECTION_ROW_THREADS : HYPER_CONNECTION_NORM_QUARTER_THREADS;
     const HyperConnectionParams params{rows, hidden, streams, rank, 1};
     MetalBuffer normalized = zeroed(rows * width * 2), weights = zeroed(rows * streams * 4);

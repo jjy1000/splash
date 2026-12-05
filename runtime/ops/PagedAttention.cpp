@@ -38,8 +38,8 @@ uint64_t gateGroups(uint64_t rows, uint32_t queryHeads, uint32_t headDimension) 
 // dimension and how they read the pages, and their kernels' name suffix, the
 // stores' by KV heads, head dimension and the value order of the reader. The
 // sparse kernels read selected blocks of token-major values
-// (Qwen3.8-Flash-Next's); the dense page loop reads every page of
-// dimension-major ones. Each geometry's kernels are compiled for:
+// (Qwen3.8-Flash-Next's and Qwen4-35B-A3B's); the dense page loop reads every
+// page of dimension-major ones. Each geometry's kernels are compiled for:
 // - gated: projection rows that hold each query head's output gate after its
 //   queries, by whose sigmoid the output multiplies the attention rows
 //   (Qwen3.5's); without, the output gathers them as they are;
@@ -70,6 +70,7 @@ constexpr std::array kCompiledAttention{
     CompiledAttention{16, 2, 256, kv::Reads::EveryPage, true, false, 32, false, 0, "_kv2_g8", "_kv2_g8"},
     CompiledAttention{32, 2, 256, kv::Reads::EveryPage, true, false, 32, false, 0, "_kv2_g16", "_kv2_g8"},
     CompiledAttention{24, 2, 256, kv::Reads::SelectedBlocks, true, false, 32, false, 0, "_kv2_g12", "_kv2_vt"},
+    CompiledAttention{16, 2, 256, kv::Reads::SelectedBlocks, true, false, 32, false, 0, "_kv2_g8", "_kv2_vt"},
     CompiledAttention{32, 4, 128, kv::Reads::EveryPage, false, true, 64, true, 512, "_kv4_g8_d128", "_kv4_d128"},
 };
 

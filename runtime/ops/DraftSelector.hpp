@@ -11,6 +11,26 @@
 
 namespace splash::ops {
 
+// The tokens a draft proposes from, which its logits rows hold in order: the
+// vocabulary's first `leading`, then its tokens from `trailing` to its end.
+// The default holds every token.
+struct DraftVocabulary final {
+  uint32_t leading = 0;
+  uint32_t trailing = 0;
+
+  // The columns of its logits rows in a vocabulary of `vocabulary` tokens.
+  [[nodiscard]] constexpr uint32_t columns(uint32_t vocabulary) const noexcept {
+    return leading + (vocabulary - trailing);
+  }
+  [[nodiscard]] constexpr bool holds(uint32_t token) const noexcept { return token < leading || token >= trailing; }
+  // The token of logits column `column`, as the selector reads it
+  // (draft_select_top16_sharded, SelectorBatchParams).
+  [[nodiscard]] constexpr uint32_t token(uint32_t column) const noexcept {
+    return column < leading ? column : column - leading + trailing;
+  }
+  bool operator==(const DraftVocabulary &) const = default;
+};
+
 struct DraftSelectorWorkspace final {
   uint64_t partialIdsBytes = 0;
   uint64_t partialValuesBytes = 0;

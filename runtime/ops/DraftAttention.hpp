@@ -8,6 +8,10 @@
 
 namespace splash::ops {
 
+// A draft's attention: its widths, its heads (one of the pairs the kernels
+// are compiled for, metal/abi/DraftAttention.h) and whether a block row sees
+// only the block rows up to its own (causal) or all of them; every row sees
+// the ring window it reaches either way.
 struct DraftAttentionShape final {
   uint32_t hiddenSize = 0;
   uint32_t dynamicSize = 0;
@@ -16,6 +20,7 @@ struct DraftAttentionShape final {
   uint32_t queryHeads = 0;
   uint32_t kvHeads = 0;
   uint32_t headDimension = 0;
+  bool causal = false;
 
   bool operator==(const DraftAttentionShape &) const = default;
 };
@@ -79,7 +84,7 @@ struct DraftDecodeAttentionBuffers final {
 
 class DraftAttention final {
 public:
-  [[nodiscard]] static DraftAttentionPlan plan(DraftAttentionShape shape,
+[[nodiscard]] static DraftAttentionPlan plan(DraftAttentionShape shape,
                                                uint32_t lanes);
 
   static void addConvolution(metal::CommandGraph &graph,

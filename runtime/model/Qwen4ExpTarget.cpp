@@ -154,6 +154,10 @@ void Qwen4ExpTarget::addPrefillLayer(PrefillStep &step, uint32_t index) const {
   addPrefillMix(step, layer.mixerHyper, b.normalized);
   std::visit(
       [&](const auto &mixer) {
+        // A family whose drafts read the next layer's mix (draftReadsNextMix)
+        // captures the previous layer's id from the rows this mix wrote,
+        // which its plain and table layouts both write.
+        if (geometry_.draftReadsNextMix && index) addDraftCapture(step, index - 1, b.normalized);
         if constexpr (std::is_same_v<std::remove_cvref_t<decltype(mixer)>, QwenGdnWeights>)
           addPrefillMixer(step, mixer, {h.branch, {}});
         else
@@ -171,6 +175,10 @@ void Qwen4ExpTarget::addPrefillExperts(PrefillStep &step, uint32_t index) const 
   const Qwen4Scratch &h = step.scratch;
   ops::MoE::addRouted(step.graph, step.ffn, weights_.layers[index].ffn, *step.moe);
   ops::HyperConnection::addCombine(step.graph, h.streams, h.branch, h.weights, hyperShape(geometry_), step.rows);
+  // The draft reads a decode step's every row of the layers it captures: the
+  // mean of their streams, unless it reads the next layer's mix
+  // (addPrefillLayer).
+  if (geometry_.draftReadsNextMix) return;
   forEachPrefillCapture(step, index, [&](uint32_t slot, uint32_t source, uint32_t destination, uint32_t rows) {
     addStreamCapture(step.graph, geometry_, slot, rowsOf<float>(h.streams, source, rows, geometry_.streamWidth()),
                      step.buffers.captured, destination, rows);
@@ -371,6 +379,12 @@ void Qwen4ExpTarget::addVerify(metal::CommandGraph &graph, QwenTargetVerifyBuffe
     std::visit(
         [&](const auto &mixer) {
           const ops::PreparedInput input = addVerifyMix(step, layer.mixerHyper, b.normalized, &mixer.inputProjection);
+          // A family whose drafts read the next layer's mix (draftReadsNextMix)
+          // captures the previous layer's id from the rows this mix wrote, as
+          // addPrefillLayer does for a prompt chunk's.
+          if (geometry_.draftReadsNextMix && index)
+            if (const auto slot = geometry_.captureSlot(index - 1))
+              addCapture(step.graph, *slot, b.normalized, 0, b.capturedTargetHidden, 0, rows);
           if constexpr (std::is_same_v<std::remove_cvref_t<decltype(mixer)>, QwenGdnWeights>)
             addVerifyMixer(step, mixer, input, {h.branch, {}});
           else
@@ -381,8 +395,11 @@ void Qwen4ExpTarget::addVerify(metal::CommandGraph &graph, QwenTargetVerifyBuffe
     addVerifyMix(step, layer.ffnHyper, b.normalized);
     ops::MoE::add(step.graph, {b.normalized, h.zeros, h.branch, b.moe, b.verifyRows}, layer.ffn, *step.moe);
     ops::HyperConnection::addCombine(step.graph, h.streams, h.branch, h.weights, hs, rows);
-    if (const auto slot = geometry_.captureSlot(index))
-      addStreamCapture(step.graph, geometry_, *slot, h.streams, b.capturedTargetHidden, 0, rows);
+    // The draft reads a family's next layer mix instead where it captures
+    // that (above), not the mean of the layers' streams.
+    if (!geometry_.draftReadsNextMix)
+      if (const auto slot = geometry_.captureSlot(index))
+        addStreamCapture(step.graph, geometry_, *slot, h.streams, b.capturedTargetHidden, 0, rows);
   }
   requireLayerPartition(step.gdnLayer, step.attentionLayer);
   addDecodeProjection(step.graph, b.finalHidden, weights_.logitsProjection, b.logits, lanes, b.linearScratch,

@@ -1,25 +1,33 @@
 #include "metal/abi/KernelABI.h"
 #include "metal/kernels/common/draft_context_kv.h"
 
-kernel void
-prefill_draft_context_kv(device const bfloat *context_kv [[buffer(0)]],
-                         device const bfloat *k_norm [[buffer(1)]],
-                         device const float *rope_cos [[buffer(2)]],
-                         device const float *rope_sin [[buffer(3)]],
-                         device bfloat *keys [[buffer(4)]],
-                         device bfloat *values [[buffer(5)]],
-                         constant DraftContextParams &params [[buffer(6)]],
-                         uint task [[threadgroup_position_in_grid]],
-                         uint thread_index [[thread_index_in_threadgroup]],
-                         uint lane [[thread_index_in_simdgroup]],
-                         uint simd_group [[simdgroup_index_in_threadgroup]]) {
-  threadgroup float reductions[8];
-  threadgroup bfloat normalized[SPLASH_DRAFT_HEAD_DIMENSION];
-  draft_context_kv_phase(context_kv, k_norm, rope_cos, rope_sin, keys, values,
-                         params.start_position, params.tokens, task,
-                         thread_index, lane, simd_group, reductions,
-                         normalized);
-}
+// A grid of (row, KV head) tasks of a draft of KV_HEADS KV heads, one kernel
+// per head pair the draft kernels are compiled for (SPLASH_DRAFT_HEAD_PAIRS).
+#define SPLASH_PREFILL_DRAFT_CONTEXT_KV(NAME, KV_HEADS)                        \
+  kernel void NAME(device const bfloat *context_kv [[buffer(0)]],              \
+                   device const bfloat *k_norm [[buffer(1)]],                  \
+                   device const float *rope_cos [[buffer(2)]],                 \
+                   device const float *rope_sin [[buffer(3)]],                 \
+                   device bfloat *keys [[buffer(4)]],                          \
+                   device bfloat *values [[buffer(5)]],                        \
+                   constant DraftContextParams &params [[buffer(6)]],          \
+                   uint task [[threadgroup_position_in_grid]],                 \
+                   uint thread_index [[thread_index_in_threadgroup]],          \
+                   uint lane [[thread_index_in_simdgroup]],                    \
+                   uint simd_group [[simdgroup_index_in_threadgroup]]) {       \
+    threadgroup float reductions[8];                                           \
+    threadgroup bfloat normalized[SPLASH_DRAFT_HEAD_DIMENSION];                \
+    draft_context_kv_phase<KV_HEADS>(                                          \
+        context_kv, k_norm, rope_cos, rope_sin, keys, values,                  \
+        params.start_position, params.tokens, task, thread_index, lane,        \
+        simd_group, reductions, normalized);                                   \
+  }
+
+#define SPLASH_PREFILL_DRAFT_CONTEXT_KV_PAIR(q, kv, suffix, kv_suffix)        \
+  SPLASH_PREFILL_DRAFT_CONTEXT_KV(prefill_draft_context_kv##kv_suffix, kv)
+SPLASH_DRAFT_HEAD_PAIRS(SPLASH_PREFILL_DRAFT_CONTEXT_KV_PAIR)
+#undef SPLASH_PREFILL_DRAFT_CONTEXT_KV_PAIR
+#undef SPLASH_PREFILL_DRAFT_CONTEXT_KV
 
 // One simdgroup per row and group of the context window: lane l holds the
 // group's values 2l and 2l + 1, which share one byte of codes. The code of x

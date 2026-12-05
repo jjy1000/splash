@@ -8,6 +8,10 @@
 
 namespace splash::ops {
 
+// The vision towers a family's layout names (QwenHybridLayout::visionTower):
+// Qwen3.5's. Inkling 2's tower is not among the fork's kernels.
+enum class VisionTower : uint8_t { Qwen, Inkling };
+
 // A vision tower's geometry. The defaults are the one tower the kernels are
 // specialized for, Qwen3.5's 27 blocks; outputHiddenSize, the width of the
 // text model its merger projects into, is each family's, stated beside its

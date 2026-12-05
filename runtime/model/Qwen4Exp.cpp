@@ -4,7 +4,9 @@
 #include "model/QwenTargetLoader.hpp"
 #include "model/SparseRowStore.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -46,16 +48,16 @@ Qwen4IndexerWeights readIndexer(WeightFile &file, const Qwen4ExpLayout &layout) 
   return indexer;
 }
 
-// Throws unless Flash-Next's own dimensions are set: the hyper-connections,
-// the QSA indexer, and a PLE n-gram embedding of 2 to kPleMaximumNgram tokens
-// that feeds a GDN layer. loadQwenTarget checks the hybrid's
-// (requireQwenLayout).
+// Throws unless the Qwen4 architecture's own dimensions are set: the
+// hyper-connections, the QSA indexer, and a PLE n-gram embedding of 2 to
+// kPleMaximumNgram tokens that feeds a GDN layer. loadQwenTarget checks the
+// hybrid's (requireQwenLayout).
 void requireQwen4Layout(const Qwen4ExpLayout &layout) {
   if (!layout.hyperConnections || !layout.hyperRank || !layout.indexerHeads || !layout.indexerHeadDimension ||
       !layout.indexerTopBlocks || !layout.indexerBlockTokens || layout.pleNgram < 2 ||
       layout.pleNgram > kPleMaximumNgram || !layout.pleHeadsPerNgram || !layout.pleHeadDimension ||
       !layout.pleConvolutionTaps || layout.pleLayer >= layout.layers || layout.isFullAttentionLayer(layout.pleLayer))
-    throw WeightStoreError("Qwen3.8-Flash-Next layout is inconsistent");
+    throw WeightStoreError("Qwen4 layout is inconsistent");
 }
 
 // The PLE hash the GGUF's metadata states: every multiplier the array holds a whole
@@ -105,6 +107,24 @@ Qwen4PleHash readPleHash(const GgufFile &file, const Qwen4ExpLayout &layout) {
 }
 
 } // namespace
+
+std::vector<uint64_t> qwen4PleMultipliers(const Qwen4ExpLayout &layout) {
+  // splitmix64's increment and finalizer, as the reference applies them.
+  constexpr uint64_t kGamma = 0x9E3779B97F4A7C15ULL;
+  const auto splitmix64 = [](uint64_t value) {
+    value += kGamma;
+    value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    value = (value ^ (value >> 27)) * 0x94D049BB133111EBULL;
+    return value ^ (value >> 31);
+  };
+  constexpr uint64_t kLayerPrime = 10007, kPleLayerIndex = 0;
+  const uint64_t largest = uint64_t{INT64_MAX} / std::max<uint64_t>(layout.vocabularySize, 1);
+  const uint64_t half = std::max<uint64_t>(1, largest / 2), base = layout.pleSeed + kLayerPrime * kPleLayerIndex;
+  std::vector<uint64_t> multipliers;
+  for (uint32_t position = 0; position < layout.pleNgram; ++position)
+    multipliers.push_back(2 * (splitmix64(base + kGamma * (position + 1)) % half) + 1);
+  return multipliers;
+}
 
 Qwen4ExpWeights loadQwen4ExpWeights(metal::MetalBackend &backend, Qwen4ExpLayout layout,
                                     const QwenTargetFiles &files) {

@@ -176,7 +176,8 @@ struct QwenTargetGeometry final : QwenTargetDimensions {
     const auto captured = [&] {
       if (!captureLayerCount || captureLayerCount > ExecutionLimits::maximumDraftTargetLayers) return false;
       const auto ids = captureLayers();
-      return std::ranges::adjacent_find(ids, std::ranges::greater_equal{}) == ids.end() && ids.back() < layers;
+return std::ranges::adjacent_find(ids, std::ranges::greater_equal{}) == ids.end() &&
+             ids.back() < draftReadableLayers() && (!draftReadsNextMix || hyperConnected());
     };
     const bool dense = intermediateSize && sized(gateUpProjections);
     return captured() && stateLayout.layers + kvLayout.attentionLayers == layers &&
@@ -391,8 +392,8 @@ inline void includeMixer(QwenTargetGeometry &geometry, const QwenMixerWeights &m
 void includeDenseFfn(QwenTargetGeometry &geometry, ops::SwiGluProjections ffn);
 
 // The projections a family's layers and head dispatch beyond their mixers',
-// dense FFNs' and MoE blocks' (qwenTargetGeometry): none, but
-// Qwen3.8-Flash-Next's (model/Qwen4Exp.hpp).
+// dense FFNs' and MoE blocks' (qwenTargetGeometry): none, but the Qwen4
+// architecture's (model/Qwen4Exp.hpp).
 template <class Weights> void includeFamilyProjections(QwenTargetGeometry &, const Weights &) {}
 
 // The geometry of a target of `weights` whose DFlash2 draft reads the output
@@ -418,12 +419,13 @@ template <class Weights>
 // The target the runtime drives: a family's layers over the blocks every
 // Qwen target shares, made for its weights by makeQwenTarget. The shared
 // blocks are a step's checks and plans, the GDN and attention mixers (one
-// wiring each for prefill and for verify), the FFNs of a residual of one
-// row (a dense SwiGLU and a MoE block's routing and experts), the draft's
-// captures and the normed head; each family composes them into its layers
-// and residual: the Qwen3.5 architecture's (Qwen3.8-27B, Qwen3.6-35B-A3B and
-// Flint, model/QwenTarget.cpp) and Qwen3.8-Flash-Next's
-// (model/Qwen4ExpTarget.cpp).
+// wiring for a prompt chunk's and a decode step's rows), the FFNs of a
+// residual of one row (a dense SwiGLU and a MoE block's routing and
+// experts), the draft's captures and the normed head; each family composes
+// them into its layers and residual: the Qwen3.5 architecture's
+// (Qwen3.8-27B, Qwen3.6-35B-A3B and Flint, model/QwenTarget.cpp) and the Qwen4
+// architecture's (Qwen3.8-Flash-Next and Qwen4-35B-A3B,
+// model/Qwen4ExpTarget.cpp).
 // A family that needs more of a step than the buffers the runtime binds
 // keeps that scratch itself (qwenTargetScratchBytes) and makes its own
 // inputs of the step's tokens; the runtime calls the same functions for
@@ -705,6 +707,13 @@ protected:
   // Copies a step's read rows of its output work, rows 0.. of `compact`, to
   // their rows of `output`; nothing when it outputs every row.
   void addReadRows(const PrefillStep &step, const metal::MetalBuffer &compact, const metal::MetalBuffer &output) const;
+// The draft's capture of `rows`, a step's rows of target layer id `id`
+  // (the layer's output, the rows passed into it where the family's drafts
+  // read layer inputs, QwenTargetDimensions::draftReadsLayerInputs, or the
+  // next layer's mixer mix where they read that, draftReadsNextMix),
+  // when the draft reads the id: a decode step's every row, a prompt chunk's
+  // those its sequences' captures name (forEachPrefillCapture).
+  void addDraftCapture(const PrefillStep &step, uint32_t id, metal::MetalBuffer rows) const;
   // Each of a prefill step's captures of layer `index`'s output rows, when
   // the draft reads the layer: capture(slot, source row, destination row,
   // rows) of the captured hidden rows' slot `slot`.

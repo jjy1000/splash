@@ -511,6 +511,15 @@ void QwenTarget::addCapture(metal::CommandGraph &graph, uint32_t slot, metal::Me
                     {destinationRow, capturedWidth, slot * width}, rows, width);
 }
 
+// A prefill step's capture of `rows`, its sequences' those their captures
+// name of target layer id `id` (forEachPrefillCapture). The fork's verify
+// step captures through its own path (Qwen4ExpTarget::addVerify).
+void QwenTarget::addDraftCapture(const PrefillStep &step, uint32_t id, metal::MetalBuffer rows) const {
+  forEachPrefillCapture(step, id, [&](uint32_t slot, uint32_t source, uint32_t destination, uint32_t count) {
+    addCapture(step.graph, slot, rows, source, step.buffers.captured, destination, count);
+  });
+}
+
 namespace {
 
 // The rows a mixer's output projection adds to the layer's input rows into.

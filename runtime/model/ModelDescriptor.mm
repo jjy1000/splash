@@ -179,9 +179,50 @@ void requireBooleans(NSDictionary *object, std::string_view where,
   }
 }
 
-// Each layer's type in a layer_types array: linear_attention for a GDN
-// layer; for an attention layer, sliding_attention where a window bounds it
-// (kv::Layout::windowed), else full_attention.
+// The value at key, or nil where the object leaves it out or states null,
+// as a config saved from Python states an option left unset (RadixArk's
+// DFlash2 config: num_target_layers, final_logit_softcapping, ... null):
+// an optional key reads either as absent.
+id stated(NSDictionary *object, NSString *key) {
+  id value = object[key];
+  return [value isKindOfClass:[NSNull class]] ? nil : value;
+}
+
+// A JSON boolean, never a number.
+bool requireBoolean(NSDictionary *object, NSString *key, std::string_view label) {
+  id value = object[key];
+  if (![value isKindOfClass:[NSNumber class]] || CFGetTypeID((__bridge CFTypeRef)value) != CFBooleanGetTypeID())
+    throw std::invalid_argument(std::string(label) + " must be true or false");
+  return [value boolValue];
+}
+
+// The booleans object states at keys, where it states them (stated): each
+// the one expected.
+void requireStatedBooleans(NSDictionary *object, std::string_view where,
+                           std::initializer_list<std::pair<const char *, bool>> fields) {
+  for (const auto &[key, expected] : fields)
+    if (stated(object, @(key)))
+      requireBooleans(object, where, {{key, expected}});
+}
+
+// Each of `layers` layers' type in a layer_types array, the one
+// `expected(layer)` names, asked in layer order.
+template <class Expected>
+void requireLayerTypes(NSArray *types, uint32_t layers, Expected expected, std::string_view source,
+                       std::string_view label) {
+  if (types.count != layers)
+    throw std::invalid_argument(std::string(label) + " count mismatch: " + std::string(source) + " " +
+                                std::to_string(types.count) + ", runtime " + std::to_string(layers));
+  for (uint32_t layer = 0; layer < layers; ++layer) {
+    NSString *type = expected(layer);
+    if (![types[layer] isEqual:type])
+      throw std::invalid_argument(std::string(label) + " " + std::to_string(layer) + " must be " + type.UTF8String);
+  }
+}
+
+// A target's: linear_attention for a GDN layer; for an attention layer,
+// sliding_attention where a window bounds it (kv::Layout::windowed), else
+// full_attention.
 void requireLayerTypes(NSArray *types, const QwenHybridLayout &target,
                        std::string_view source, std::string_view label) {
   if (types.count != target.layers)
@@ -217,12 +258,27 @@ std::string_view sourceName(TargetSource source) {
   return source == TargetSource::Safetensors ? "safetensors" : "GGUF";
 }
 
+// The model README.md's Models table lists for a family whose name is not
+// the family's, its fine-tune of the family's architecture.
+constexpr std::pair<std::string_view, std::string_view> kListedModels[]{
+    {"Qwen3.5-122B-A10B", "Ornith-1.5-122B"},
+};
+
+// Whether a text config of model type `type` is of `layout`'s architecture:
+// its modelType or another its checkpoints name (otherModelTypes).
+template <class Layout> bool readsModelType(const Layout &layout, std::string_view type) {
+  return layout.modelType == type || std::ranges::find(Layout::otherModelTypes, type) != Layout::otherModelTypes.end();
+}
 // The refusal of a model of none of the families Splash serves: what tells it
-// from the family its config's model type names, or that it names none.
+// from the family its config's model type names, or that it names none. Each
+// family is named, and after it the model the README lists for it where that
+// is another name, so a user finds the model they read of.
 std::invalid_argument unsupportedModel(const std::string &difference) {
   std::string supported;
   forEachFamily([&](const auto &layout) {
     supported += (supported.empty() ? "" : ", ") + std::string(layout.family);
+    for (const auto &[family, listed] : kListedModels)
+      if (family == layout.family) supported += " (" + std::string(listed) + ")";
   });
   return std::invalid_argument("no supported model has this architecture (" + difference + "); supported: " +
                                supported);
@@ -320,6 +376,39 @@ void requireWholes(NSArray *values, std::span<const uint32_t> expected, std::str
   };
   throw std::invalid_argument(label + " mismatch: " + std::string(source) + " " + text(found) + ", runtime " +
                               text(expected));
+}
+
+// The Qwen4 architecture's text configuration: the hybrid's (validateTextConfig
+// above) but attn_output_gate, which it leaves unstated (its attention is
+// gated: Qwen4ExpLayout's packedFullWidth), then, where a safetensors config
+// states them (a GGUF's metadata
+// does, which its planner checks), its hyper-connections, its QSA indexer
+// (its heads, head width, one key head, the tokens of a block and the tokens
+// its blocks select), its PLE n-gram embedding (n-grams, heads, convolution,
+// width, its layer by its 1-based id), and the end-of-sequence token its
+// hash reads (Qwen4ExpLayout::pleEosToken).
+void validateTextConfig(NSDictionary *text, const Qwen4ExpLayout &target, TargetSource source) {
+  validateTextConfig(text, static_cast<const QwenHybridLayout &>(target), source);
+  if (source != TargetSource::Safetensors) return;
+  requireNumbers(text, sourceName(source), "text config",
+                 {{"hc_count", target.hyperConnections},
+                  {"hc_lowrank", target.hyperRank},
+                  {"indexer_n_heads", target.indexerHeads},
+                  {"indexer_head_dim", target.indexerHeadDimension},
+                  {"indexer_kv_heads", 1},
+                  {"indexer_compress_ratio", target.indexerBlockTokens},
+                  {"indexer_budget", target.indexerTokens()},
+                  {"ngram_size", target.pleNgram},
+                  {"heads_per_ngram", target.pleHeadsPerNgram},
+                  {"ple_conv_kernel_size", target.pleConvolutionTaps},
+                  {"ple_embed_dim", target.pleWidth()},
+                  {"eos_token_id", target.pleEosToken}});
+  const std::array<uint32_t, 1> pleLayers{target.pleLayer + 1};
+  requireWholes(requireArray(text, @"ple_layer_ids", "text config ple_layer_ids"), pleLayers, sourceName(source),
+                "text config ple_layer_ids");
+  // The seed its PLE hash's multipliers derive from where a checkpoint keeps
+  // no hash buffers (Qwen4ExpLayout::pleSeed), where its config states one.
+  if (stated(text, @"seed")) requireNumbers(text, sourceName(source), "text config", {{"seed", double(target.pleSeed)}});
 }
 
 // The layers of `mask` among `layers`, a bit each, in order.
@@ -655,12 +744,19 @@ void requireQuantization(NSDictionary *config, const QwenTargetDimensions &geome
                               "GGUF");
 }
 
-// A DFlash2 checkpoint's config: the draft's layout. Its attention widths,
-// window, convolutions and selector must be those the draft kernels are built
-// for, and its block at least their rows; its hidden size, vocabulary and
-// mask token the target's; and the target layers it reads (target_layer_ids)
-// some of the target's, ascending. Its layers, intermediate size and rotary
-// base are its own.
+// A DFlash2 checkpoint's config: the draft's layout. Its attention heads
+// (one of their pairs, causal or not), window, convolutions and selector must
+// be those the draft kernels are built for, and its block at least their
+// rows; its hidden size, vocabulary, mask
+// token, the finish of its logits and how it reads its target the target's;
+// and the target layers it reads (target_layer_ids) some of the target's,
+// ascending. Its layers, intermediate size and rotary base are its own. The
+// target's values that say how it reads its target (num_target_layers,
+// target_hidden_reduction, embedding_normalization, capture_final_norm) and
+// the target's tokens (valid_vocab_size) it states or leaves to its target,
+// as Inkling-2-Mini-DFlash2's release leaves three of them to its serving
+// adapter: a config without one takes its target's, and one that states
+// another is refused.
 DFlashDraftLayout readDraftLayout(NSDictionary *draft, const QwenTargetDimensions &target) {
   NSArray *architectures =
       requireArray(draft, @"architectures", "draft architectures");
@@ -670,15 +766,41 @@ DFlashDraftLayout readDraftLayout(NSDictionary *draft, const QwenTargetDimension
   requireNumbers(draft, "checkpoint", "draft config",
                  {{"hidden_size", target.hiddenSize},
                   {"vocab_size", target.vocabularySize},
-                  {"num_attention_heads", SPLASH_DRAFT_QUERY_HEADS},
-                  {"num_key_value_heads", SPLASH_DRAFT_KV_HEADS},
                   {"head_dim", SPLASH_DRAFT_HEAD_DIMENSION},
                   {"sliding_window", ExecutionLimits::draftContextTokens},
                   {"rms_norm_eps", SPLASH_RMS_EPSILON}});
+  // Its attention heads, a pair the kernels are built for (draftLayout
+  // refuses another), and whether its block rows attend causally
+  // (is_causal): RadixArk's Qwen4-35B-A3B draft's do, the incoai drafts'
+  // see the whole block.
+  const DraftAttentionHeads heads{
+      .query = requireWhole(draft[@"num_attention_heads"], "draft config num_attention_heads"),
+      .kv = requireWhole(draft[@"num_key_value_heads"], "draft config num_key_value_heads"),
+      .causal = requireBoolean(draft, @"is_causal", "draft config is_causal")};
   requireBooleans(draft, "draft config",
-                  {{"is_causal", false},
-                   {"attention_bias", false},
+                  {{"attention_bias", false},
                    {"tie_word_embeddings", false}});
+  // What the draft kernels do not run, where a config states it: learned
+  // attention sinks, Gemma's norms (1 + w), a token table of the draft's own
+  // (it reads its target's rows) and a rotation of interleaved pairs (its
+  // RoPE rotates each half against the other, the NeoX style).
+  requireStatedBooleans(draft, "draft config",
+                        {{"attention_sink_bias", false},
+                         {"use_gemma_norm", false},
+                         {"has_embed_tokens", false},
+                         {"rope_is_neox_style", true},
+                         {"is_neox_style", true}});
+  // Its output vocabulary, where a config states one of its own
+  // (draft_vocab_size): its target's whole vocabulary, which its selector's
+  // codebooks hold.
+  if (stated(draft, @"draft_vocab_size"))
+    requireNumbers(draft, "checkpoint", "draft config", {{"draft_vocab_size", target.vocabularySize}});
+  // The count of target layers its ids number, where its config states it
+  // (num_target_layers): its target's, so that its ids name the target's
+  // layers (a draft numbered by another count, such as Inkling 2's weight
+  // layers beside its 48 applications, would read other rows).
+  if (stated(draft, @"num_target_layers"))
+    requireNumbers(draft, "checkpoint", "draft config", {{"num_target_layers", target.layers}});
   requireEqual(requireString(draft, @"hidden_act", "draft config hidden_act"),
                "silu", "checkpoint", "draft config hidden_act");
   NSDictionary *rope =
@@ -686,14 +808,40 @@ DFlashDraftLayout readDraftLayout(NSDictionary *draft, const QwenTargetDimension
   requireEqual(requireString(rope, @"rope_type",
                              "draft config rope_parameters rope_type"),
                "default", "checkpoint", "draft config rope_parameters rope_type");
+  // Its rotary dimensions, every one of a head's (partial_rotary_factor 1, as
+  // a config may state it beside rope_parameters too), without FoPE.
+  for (NSDictionary *object : {draft, rope})
+    if (stated(object, @"partial_rotary_factor"))
+      requireNumbers(object, "checkpoint", object == rope ? "draft config rope_parameters" : "draft config",
+                     {{"partial_rotary_factor", 1.0}});
+  requireStatedBooleans(rope, "draft config rope_parameters", {{"use_fope", false}});
   NSDictionary *flash =
       requireObject(draft, @"dflash_config", "draft config dflash_config");
+  if (stated(flash, @"num_target_layers"))
+    requireNumbers(flash, "checkpoint", "draft config dflash_config", {{"num_target_layers", target.layers}});
+  requireStatedBooleans(flash, "draft config dflash_config", {{"attention_sink_bias", false}});
+  // Its attention as the kernels run it, where a config names it: grouped
+  // query heads (attention_mode gqa), scores scaled by the head width alone
+  // (no attention_value_scale) and no projector of the target's rows beyond
+  // its fc.
+  if (stated(flash, @"attention_mode"))
+    requireEqual(requireString(flash, @"attention_mode", "draft config dflash_config attention_mode"), "gqa",
+                 "checkpoint", "draft config dflash_config attention_mode");
+  for (NSString *key : {@"attention_value_scale", @"projector_type"})
+    if (stated(flash, key))
+      throw std::invalid_argument("draft config dflash_config " + std::string(key.UTF8String) +
+                                  " is unsupported: the draft kernels run none");
   requireNumbers(flash, "checkpoint", "draft config dflash_config",
                  {{"conv_group_size", SPLASH_DRAFT_CONVOLUTION_GROUP},
                   {"conv_kernel_size", SPLASH_DRAFT_CONVOLUTION_TAPS},
                   {"selector_rank", SPLASH_DRAFT_SELECTOR_RANK},
                   {"selector_top_k", SPLASH_DRAFT_CANDIDATES},
                   {"mask_token_id", target.maskToken}});
+  // Scales the draft kernels do not take, 1 where a config states them: its
+  // logits' multiplier before any softcap (output_multiplier) and its token
+  // rows' scale (input_embedding_scale).
+  for (const char *scale : {"output_multiplier", "input_embedding_scale"})
+    if (stated(flash, @(scale))) requireNumbers(flash, "checkpoint", "draft config dflash_config", {{scale, 1.0}});
   // The block it was trained to fill: the kernels' rows or more, of which a
   // cycle drafts the first (Ornith-1.5-122B's fills 16). Its weights have no
   // part of the block's length.
@@ -704,26 +852,64 @@ DFlashDraftLayout readDraftLayout(NSDictionary *draft, const QwenTargetDimension
   // How a target layer's output row becomes the hidden values the draft reads
   // of it, as the draft was trained (target_hidden_reduction): a
   // hyper-connected target's streams by their mean (Qwen4ExpTarget's
-  // capture), another's row as it is. A config without it states its
-  // target's.
-  const std::string_view reduction = target.hyperConnected() ? "stream_mean" : "none";
-  if (flash[@"target_hidden_reduction"])
+  // capture) or, where its family's drafts read the next layer's mix
+  // (QwenTargetDimensions::draftReadsNextMix), the mix of them the next
+  // layer's mixer reads; another's row as it is. A config without it states
+  // its target's.
+  const std::string_view reduction =
+      !target.hyperConnected() ? "none" : target.draftReadsNextMix ? "next_layer_mix" : "stream_mean";
+  if (stated(flash, @"target_hidden_reduction"))
     requireEqual(requireString(flash, @"target_hidden_reduction", "draft config target_hidden_reduction"),
                  reduction, "checkpoint", "draft config dflash_config target_hidden_reduction");
+  // Its rows of its own tokens as they were made (embedding_normalization):
+  // the token table's rows through their norm where its target's first layer
+  // reads them so (QwenTargetDimensions::draftEmbeddingNorm), else as stored.
+  if (stated(flash, @"embedding_normalization"))
+    requireEqual(requireString(flash, @"embedding_normalization", "draft config embedding_normalization"),
+                 target.draftEmbeddingNorm ? "folded_rmsnorm" : "none", "checkpoint",
+                 "draft config dflash_config embedding_normalization");
+  // Its head's finish, its target's (QwenTargetDimensions::logitSoftcap and
+  // vocabularyTokens): the softcap, which its selector's scores take after
+  // their edges (selector_softcap_mode after_correction, the one placement
+  // the selector runs), stated where its target has one; and its tokens
+  // (valid_vocab_size).
+  if (target.logitSoftcap != 0.0F || stated(flash, @"final_logit_softcapping")) {
+    requireNumbers(flash, "checkpoint", "draft config dflash_config",
+                   {{"final_logit_softcapping", target.logitSoftcap}});
+    requireEqual(requireString(flash, @"selector_softcap_mode", "draft config selector_softcap_mode"),
+                 "after_correction", "checkpoint", "draft config dflash_config selector_softcap_mode");
+  }
+  if (stated(flash, @"valid_vocab_size"))
+    requireNumbers(flash, "checkpoint", "draft config dflash_config", {{"valid_vocab_size", target.tokens()}});
+  // The ids of the rows it reads (QwenTargetDimensions::draftReadsLayerInputs):
+  // a target layer's output rows, or the rows passed into a layer, the id
+  // past the target's layers its final norm's rows, whether it reads them
+  // (capture_final_norm).
   NSArray *ids = requireArray(flash, @"target_layer_ids", "draft config target_layer_ids");
   std::vector<uint32_t> targetLayers;
   for (id value : ids) {
     targetLayers.push_back(
         requireWhole(value, "draft config target_layer_ids " + std::to_string(targetLayers.size())));
-    if (targetLayers.back() >= target.layers)
-      throw std::invalid_argument("draft config target_layer_ids names a layer past the target's");
+    if (targetLayers.back() >= target.draftReadableLayers())
+      throw std::invalid_argument(target.draftReadsNextMix
+                                      ? "draft config target_layer_ids names the target's last layer or past it, "
+                                        "which no next layer's mix follows"
+                                      : "draft config target_layer_ids names a layer past the target's");
   }
+  const bool finalNorm = !targetLayers.empty() && targetLayers.back() == target.layers;
+  if (stated(flash, @"capture_final_norm"))
+    requireBooleans(flash, "draft config dflash_config", {{"capture_final_norm", finalNorm}});
   const DFlashDraftLayout layout =
       draftLayout(target.hiddenSize, target.vocabularySize,
                   requireWhole(draft[@"num_hidden_layers"], "draft config num_hidden_layers"),
                   requireWhole(draft[@"intermediate_size"], "draft config intermediate_size"),
                   requireNumber(rope[@"rope_theta"], "draft config rope_parameters rope_theta").floatValue,
-                  targetLayers);
+                  targetLayers, heads);
+  // Every layer slides (layer_types), as the draft kernels attend each
+  // layer's window (sliding_window) alone: a full layer read as sliding
+  // drafts from keys it was not trained on, and decodes slower.
+  requireLayerTypes(requireArray(draft, @"layer_types", "draft config layer_types"), layout.layers,
+                    [](uint32_t) { return @"sliding_attention"; }, "checkpoint", "draft config layer_types");
   return layout;
 }
 
@@ -778,7 +964,7 @@ ModelDescriptor describeSourceModel(std::string name, std::string_view targetFor
   std::optional<TargetLayout> target;
   std::optional<SizeDifference> nearest;
   forEachFamily([&](const auto &layout) {
-    if (layout.modelType != type || layout.flatConfig != flat || target) return;
+    if (!readsModelType(layout, type) || layout.flatConfig != flat || target) return;
     auto difference = sizeDifference(text, layout, targetSource);
     if (!difference) target = layout;
     else if (!nearest || difference->matched > nearest->matched) nearest = std::move(difference);

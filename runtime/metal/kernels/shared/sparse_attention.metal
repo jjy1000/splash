@@ -4,8 +4,9 @@
 
 // Sparse attention (metal/abi/PagedAttention.h): the block lists a tile's rows'
 // block masks make, and the split and reduce entries that attend through
-// them, for the GQA group of twelve over two KV heads on a KV layout that
-// keeps values token-major (Qwen3.8-Flash-Next's, for one).
+// them, for the GQA groups of twelve and eight over two KV heads on a KV
+// layout that keeps values token-major (Qwen3.8-Flash-Next's and
+// Qwen4-35B-A3B's).
 
 // Threadgroup per tile, group.x the tile and group.y the sequence
 // (SplashAttentionBlockListParams): only the blocks of the tile's history are
@@ -183,6 +184,11 @@ SPARSE_VERIFY_SPLIT(verify_attention_q8_sparse_kv2_g12, 2, 12, 256, int8_t)
 SPARSE_VERIFY_SPLIT(verify_attention_bf16_sparse_kv2_g12, 2, 12, 256, bfloat)
 SPARSE_VERIFY_LOCATED_SPLIT(verify_attention_q8_sparse_located_kv2_g12, 2, 12, 256, int8_t)
 SPARSE_VERIFY_LOCATED_SPLIT(verify_attention_bf16_sparse_located_kv2_g12, 2, 12, 256, bfloat)
+// Qwen4-35B-A3B's group of eight over the same two KV heads.
+SPARSE_VERIFY_SPLIT(verify_attention_q8_sparse_kv2_g8, 2, 8, 256, int8_t)
+SPARSE_VERIFY_SPLIT(verify_attention_bf16_sparse_kv2_g8, 2, 8, 256, bfloat)
+SPARSE_VERIFY_LOCATED_SPLIT(verify_attention_q8_sparse_located_kv2_g8, 2, 8, 256, int8_t)
+SPARSE_VERIFY_LOCATED_SPLIT(verify_attention_bf16_sparse_located_kv2_g8, 2, 8, 256, bfloat)
 #undef SPARSE_VERIFY_LOCATED_SPLIT
 #undef SPARSE_VERIFY_SPLIT
 #undef SPARSE_VERIFY_SPLIT_BODY
@@ -285,6 +291,8 @@ SGF_SPARSE_VERIFY_LOCATED_SPLIT(verify_attention_bf16_sparse_located_sgf_kv2_g12
         fused_row, thread_index, weights, group_values);                       \
   }
 SPARSE_VERIFY_REDUCE(verify_attention_sparse_reduce_kv2_g12, 2, 12, 256)
+// Qwen4-35B-A3B's group of eight.
+SPARSE_VERIFY_REDUCE(verify_attention_sparse_reduce_kv2_g8, 2, 8, 256)
 #undef SPARSE_VERIFY_REDUCE
 
 // Prefill: group.x is the KV head, group.y the query tile and group.z the
@@ -319,6 +327,9 @@ SPARSE_VERIFY_REDUCE(verify_attention_sparse_reduce_kv2_g12, 2, 12, 256)
   }
 SPARSE_PREFILL_SPLIT(prefill_attention_q8_sparse_kv2_g12, 2, 12, 256, int8_t)
 SPARSE_PREFILL_SPLIT(prefill_attention_bf16_sparse_kv2_g12, 2, 12, 256, bfloat)
+// Qwen4-35B-A3B's group of eight over the same two KV heads.
+SPARSE_PREFILL_SPLIT(prefill_attention_q8_sparse_kv2_g8, 2, 8, 256, int8_t)
+SPARSE_PREFILL_SPLIT(prefill_attention_bf16_sparse_kv2_g8, 2, 8, 256, bfloat)
 #undef SPARSE_PREFILL_SPLIT
 
 // Apple7/8 register tile of the prefill split above, 32 x G threads.
@@ -379,4 +390,6 @@ SGF_SPARSE_PREFILL_SPLIT(prefill_attention_bf16_sparse_sgf_kv2_g12, 2, 12, bfloa
         fused_row, thread_index, weights, group_values);                       \
   }
 SPARSE_PREFILL_REDUCE(prefill_attention_sparse_reduce_kv2_g12, 2, 12, 256)
+// Qwen4-35B-A3B's group of eight.
+SPARSE_PREFILL_REDUCE(prefill_attention_sparse_reduce_kv2_g8, 2, 8, 256)
 #undef SPARSE_PREFILL_REDUCE
